@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ask, toast } from '../../components/dialogs';
+import Icon from '../../components/Icon';
 import Modal from '../../components/Modal';
 import NumberInput from '../../components/NumberInput';
 import PayslipDoc from '../../components/PayslipDoc';
@@ -16,6 +18,12 @@ import type { CompanySettings, Employee, PayrollRun, Payslip } from '../../lib/t
 /** Warnings are saved with the payslip in English. */
 const warningText = (w: string) =>
   tFilled(w, ['{n} shift(s) not yet confirmed as worked; counted at the scheduled hours. Confirm them in Timesheets.', 'Overtime of {hours} exceeds the MOM limit of 72 hours a month.']);
+
+/** The same warning for different people, said once. */
+const warningKind = (w: string) =>
+  w.includes('not yet confirmed') ? t("Some shifts aren't confirmed, so the planned hours are used")
+    : w.startsWith('Overtime of') ? t('Overtime is over the MOM limit of 72 hours a month')
+    : warningText(w).replace(/[.。]$/, '');
 
 export default function PayrollRunPage() {
   const params = useParams();
@@ -70,29 +78,30 @@ export default function PayrollRunPage() {
       await recalculateRun(r, []);
     });
 
-  const recalc = () => act(async () => { await recalculateRun(run!, payslips); setCtx(null); });
+  const recalc = () => act(async () => { await recalculateRun(run!, payslips); setCtx(null); toast(t('Recalculated')); });
 
-  const finalize = () => {
+  const finalize = async () => {
     const warnCount = payslips.filter((p) => p.result.warnings.length).length;
     const msg = t("Finalise {month}? Payslips become visible to employees and can't be edited unless you reopen the run.", { month: formatMonth(year, month) }) +
-      (warnCount ? `\n\n${t('{n} payslip(s) still have warnings.', { n: warnCount })}` : '');
-    if (!confirm(msg)) return;
+      (warnCount ? `\n${t('{n} payslip(s) still have warnings.', { n: warnCount })}` : '');
+    if (!(await ask(msg, t('Finalise')))) return;
     act(async () => {
       must(await supabase.from('payslips').update({ status: 'finalized' }).eq('run_id', run!.id));
       must(await supabase.from('payroll_runs').update({ status: 'finalized', finalized_at: new Date().toISOString() }).eq('id', run!.id));
+      toast(t('Payroll finalised. Employees can now see their payslips.'));
     });
   };
 
-  const reopen = () => {
-    if (!confirm(t('Reopen this payroll? Employees will stop seeing these payslips until you finalise again.'))) return;
+  const reopen = async () => {
+    if (!(await ask(t('Reopen this payroll? Employees will stop seeing these payslips until you finalise again.'), t('Reopen')))) return;
     act(async () => {
       must(await supabase.from('payroll_runs').update({ status: 'draft', finalized_at: null }).eq('id', run!.id));
       must(await supabase.from('payslips').update({ status: 'draft' }).eq('run_id', run!.id));
     });
   };
 
-  const removeRun = () => {
-    if (!confirm(t('Delete this draft payroll and all its payslips?'))) return;
+  const removeRun = async () => {
+    if (!(await ask(t('Delete this draft payroll and all its payslips?'), t('Delete this draft'), { danger: true }))) return;
     act(async () => {
       must(await supabase.from('payroll_runs').delete().eq('id', run!.id));
     });
@@ -131,6 +140,12 @@ export default function PayrollRunPage() {
     };
   }, [payslips]);
 
+  const warnings = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const p of payslips) for (const w of p.result.warnings) m.set(warningKind(w), [...(m.get(warningKind(w)) ?? []), p.result.employee.full_name]);
+    return [...m];
+  }, [payslips]);
+
   function exportExcel() {
     const head = ['Employee', 'Code', 'NRIC (last 4)', 'Type', 'CPF rates', 'Age band', 'Hours', 'OT hours', 'Ordinary wages', 'Additional wages', 'Total wages',
       'CPF employee', 'CPF employer', 'CPF total', 'SHG fund', 'SHG amount', 'SDL', 'Total earnings', 'Total deductions', 'Net pay'];
@@ -155,7 +170,7 @@ export default function PayrollRunPage() {
   }
 
   async function removePayslip(p: Payslip) {
-    if (!confirm(t('Remove {name} from this payroll?', { name: p.result.employee.full_name }))) return;
+    if (!(await ask(t('Remove {name} from this payroll?', { name: p.result.employee.full_name }), t('Remove'), { danger: true }))) return;
     act(async () => { must(await supabase.from('payslips').delete().eq('id', p.id)); });
   }
 
@@ -193,7 +208,7 @@ export default function PayrollRunPage() {
           </div>
         )}
       </div>
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
 
       {loading ? (
         <div className="loading">{t('Loading…')}</div>
@@ -211,63 +226,74 @@ export default function PayrollRunPage() {
             <div className="card stat"><div className="label">{t('SHG + SDL')}</div><div className="value">{fmtMoney(totals.shg + totals.sdl)}</div></div>
             <div className="card stat">
               <div className="label">{t('Pay date')}</div>
-              <input type="date" value={run.pay_date ?? ''} onChange={(e) => setPayDate(e.target.value)} disabled={!isDraft} style={{ marginTop: 6 }} />
+              <input type="date" aria-label={t('Pay date')} value={run.pay_date ?? ''} onChange={(e) => setPayDate(e.target.value)} disabled={!isDraft} style={{ marginTop: 6 }} />
             </div>
           </div>
 
           {isDraft && (
-            <div className="alert info">
+            <div className="alert info" role="status">
               {bold(t('Draft. Click a row to check or adjust a payslip (OT, bonus, claims, deductions). Click **Recalculate** after changing timesheets, leave or employee details; your adjustments are kept. Compare the CPF totals with CPF EZPay before finalising.'))}
+            </div>
+          )}
+
+          {isDraft && warnings.length > 0 && (
+            <div className="alert warn" role="status">
+              <strong>{t('Check before finalising')}</strong>
+              <ul>
+                {warnings.map(([text, names]) => (
+                  <li key={text}>{text}: {names.length > 5 ? t('{names} and {n} more', { names: names.slice(0, 4).join(', '), n: names.length - 4 }) : names.join(', ')}</li>
+                ))}
+              </ul>
             </div>
           )}
 
           <div className="card">
             <div className="table-wrap">
-              <table className="table">
+              <table className="table stack-table">
                 <thead>
                   <tr>
                     <th>{t('Employee')}</th>
                     <th className="num">{t('Hours')}</th>
                     <th className="num">{t('Total wages')}</th>
-                    <th className="num">{t('CPF (ee)')}</th>
-                    <th className="num">{t('CPF (er)')}</th>
+                    <th className="num">{t('CPF (employee)')}</th>
+                    <th className="num">{t('CPF (employer)')}</th>
                     <th className="num">{t('SHG')}</th>
                     <th className="num">{t('Net pay')}</th>
-                    <th></th>
+                    <th><span className="sr">{t('Actions')}</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   {payslips.map((p) => (
                     <tr key={p.id} className="clickable" onClick={() => openEditor(p)}>
-                      <td>
-                        <strong>{p.result.employee.full_name}</strong>
+                      <td className="lead">
+                        <button type="button" className="btn-link"><strong>{p.result.employee.full_name}</strong></button>
                         <span className="muted small"> {p.result.employee.employment_type}</span>
-                        {p.result.warnings.length > 0 && <span className="badge warn" style={{ marginLeft: 6 }} title={p.result.warnings.map(warningText).join('\n')}>⚠ {p.result.warnings.length}</span>}
+                        {p.result.warnings.length > 0 && <span className="badge warn" style={{ marginLeft: 6 }} title={p.result.warnings.map(warningText).join('\n')}><Icon name="warn" size={12} /> {t('{n} to check', { n: p.result.warnings.length })}</span>}
                         {(p.overrides.extraEarnings?.length || p.overrides.extraDeductions?.length || p.overrides.otHours != null || p.overrides.unpaidDays != null || p.overrides.disabled?.length)
                           ? <span className="badge info" style={{ marginLeft: 6 }}>{t('adjusted')}</span> : null}
                       </td>
-                      <td className="num">{p.result.hours.worked || '—'}</td>
-                      <td className="num">{fmtMoney(p.result.grossWages)}</td>
-                      <td className="num">{fmtMoney(p.result.cpf.employee)}</td>
-                      <td className="num">{fmtMoney(p.result.cpf.employer)}</td>
-                      <td className="num">{p.result.shg ? fmtMoney(p.result.shg) : '—'}</td>
-                      <td className="num"><strong>{fmtMoney(p.result.net)}</strong></td>
-                      <td className="right nowrap" onClick={(e) => e.stopPropagation()}>
+                      <td className="num" data-label={t('Hours')}>{p.result.hours.worked || '—'}</td>
+                      <td className="num" data-label={t('Total wages')}>{fmtMoney(p.result.grossWages)}</td>
+                      <td className="num" data-label={t('CPF (employee)')}>{fmtMoney(p.result.cpf.employee)}</td>
+                      <td className="num" data-label={t('CPF (employer)')}>{fmtMoney(p.result.cpf.employer)}</td>
+                      <td className="num" data-label={t('SHG')}>{p.result.shg ? fmtMoney(p.result.shg) : '—'}</td>
+                      <td className="num" data-label={t('Net pay')}><strong>{fmtMoney(p.result.net)}</strong></td>
+                      <td className="right nowrap acts" onClick={(e) => e.stopPropagation()}>
                         <Link className="btn btn-sm" to={`/payslip/${p.id}`}>{t('View')}</Link>
-                        {isDraft && <button className="btn btn-sm btn-ghost btn-danger" onClick={() => removePayslip(p)} title={t('Remove from run')}>✕</button>}
+                        {isDraft && <button className="btn btn-sm btn-ghost btn-icon" onClick={() => removePayslip(p)} title={t('Remove from run')} aria-label={t('Remove from run')}><Icon name="trash" /></button>}
                       </td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
                   <tr>
-                    <td>{t('Total')}</td>
+                    <td className="lead">{t('Total')}</td>
                     <td></td>
-                    <td className="num">{fmtMoney(totals.gross)}</td>
-                    <td className="num">{fmtMoney(totals.cpfEE)}</td>
-                    <td className="num">{fmtMoney(totals.cpfER)}</td>
-                    <td className="num">{fmtMoney(totals.shg)}</td>
-                    <td className="num">{fmtMoney(totals.net)}</td>
+                    <td className="num" data-label={t('Total wages')}>{fmtMoney(totals.gross)}</td>
+                    <td className="num" data-label={t('CPF (employee)')}>{fmtMoney(totals.cpfEE)}</td>
+                    <td className="num" data-label={t('CPF (employer)')}>{fmtMoney(totals.cpfER)}</td>
+                    <td className="num" data-label={t('SHG')}>{fmtMoney(totals.shg)}</td>
+                    <td className="num" data-label={t('Net pay')}>{fmtMoney(totals.net)}</td>
                     <td></td>
                   </tr>
                 </tfoot>
@@ -281,8 +307,9 @@ export default function PayrollRunPage() {
             )}
           </div>
           {isDraft && (
-            <div className="mt">
-              <button className="btn btn-ghost btn-danger" onClick={removeRun}>{t('Delete this draft')}</button>
+            <div className="danger-zone">
+              <span className="muted">{t('Started by mistake? Delete it and begin again. Timesheets and leave are not affected.')}</span>
+              <button className="btn btn-danger" onClick={removeRun}><Icon name="trash" /> {t('Delete this draft')}</button>
             </div>
           )}
         </>
@@ -343,6 +370,7 @@ function PayslipEditor({ payslip, run, ctx, company, onClose, onSaved }: {
     if (!emp || !ctx) return;
     try {
       must(await supabase.from('payslips').update(payslipRow(run, emp, ov, calculateFor(ctx, emp, ov))).eq('id', payslip.id));
+      toast(t('Payslip saved'));
       onSaved();
     } catch (err) {
       setError(errorMessage(err));
@@ -365,13 +393,13 @@ function PayslipEditor({ payslip, run, ctx, company, onClose, onSaved }: {
         )
       }
     >
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
       {result.warnings.length > 0 && (
-        <div className="alert warn">
+        <div className="alert warn" role="status">
           <ul>{result.warnings.map((w) => <li key={w}>{warningText(w)}</li>)}</ul>
         </div>
       )}
-      {!readOnly && !emp && ctx && <div className="alert error">{t("This employee no longer exists, so the payslip can't be recalculated.")}</div>}
+      {!readOnly && !emp && ctx && <div className="alert error" role="alert">{t("This employee no longer exists, so the payslip can't be recalculated.")}</div>}
       {!readOnly && emp && (
         <div className="stack mb">
           <div className="form-grid">
@@ -412,14 +440,14 @@ function PayslipEditor({ payslip, run, ctx, company, onClose, onSaved }: {
             <p className="muted small">{t('Ordinary (OW): regular monthly pay like allowances and commission. Additional (AW): bonuses and other irregular pay. No CPF: expense claims and reimbursements.')}</p>
             {(ov.extraEarnings ?? []).map((e, i) => (
               <div key={i} className="row" style={{ flexWrap: 'nowrap', marginBottom: 6 }}>
-                <input placeholder={t('Description, e.g. Bonus')} value={e.label} onChange={(x) => setEarning(i, { label: x.target.value })} />
-                <NumberInput step="0.01" style={{ width: 120 }} value={e.amount} onChange={(amount) => setEarning(i, { amount })} />
-                <select style={{ width: 150 }} value={e.wageType} onChange={(x) => setEarning(i, { wageType: x.target.value as WageType })}>
+                <input aria-label={t('Description')} placeholder={t('Description, e.g. Bonus')} value={e.label} onChange={(x) => setEarning(i, { label: x.target.value })} />
+                <NumberInput step="0.01" aria-label={t('Amount ($)')} style={{ width: 120 }} value={e.amount} onChange={(amount) => setEarning(i, { amount })} />
+                <select style={{ width: 160 }} aria-label={t('Type')} value={e.wageType} onChange={(x) => setEarning(i, { wageType: x.target.value as WageType })}>
                   <option value="OW">{t('Ordinary (OW)')}</option>
                   <option value="AW">{t('Additional (AW)')}</option>
                   <option value="NONE">{t('No CPF')}</option>
                 </select>
-                <button className="btn btn-ghost btn-sm" onClick={() => setOv({ ...ov, extraEarnings: (ov.extraEarnings ?? []).filter((_, j) => j !== i) })}>✕</button>
+                <button className="btn btn-ghost btn-sm" onClick={() => setOv({ ...ov, extraEarnings: (ov.extraEarnings ?? []).filter((_, j) => j !== i) })} type="button" aria-label={t('Remove')}><Icon name="trash" /></button>
               </div>
             ))}
             <button className="btn btn-sm" onClick={() => setOv({ ...ov, extraEarnings: [...(ov.extraEarnings ?? []), { label: '', amount: 0, wageType: 'OW' }] })}>{t('+ Add earning')}</button>
@@ -430,9 +458,9 @@ function PayslipEditor({ payslip, run, ctx, company, onClose, onSaved }: {
             <p className="muted small">{t('Only deductions allowed under the Employment Act (e.g. salary advances, accommodation, agreed amounts).')}</p>
             {(ov.extraDeductions ?? []).map((d, i) => (
               <div key={i} className="row" style={{ flexWrap: 'nowrap', marginBottom: 6 }}>
-                <input placeholder={t('Description, e.g. Salary advance')} value={d.label} onChange={(x) => setDeduction(i, { label: x.target.value })} />
-                <NumberInput step="0.01" style={{ width: 120 }} value={d.amount} onChange={(amount) => setDeduction(i, { amount })} />
-                <button className="btn btn-ghost btn-sm" onClick={() => setOv({ ...ov, extraDeductions: (ov.extraDeductions ?? []).filter((_, j) => j !== i) })}>✕</button>
+                <input aria-label={t('Description')} placeholder={t('Description, e.g. Salary advance')} value={d.label} onChange={(x) => setDeduction(i, { label: x.target.value })} />
+                <NumberInput step="0.01" aria-label={t('Amount ($)')} style={{ width: 120 }} value={d.amount} onChange={(amount) => setDeduction(i, { amount })} />
+                <button className="btn btn-ghost btn-sm" onClick={() => setOv({ ...ov, extraDeductions: (ov.extraDeductions ?? []).filter((_, j) => j !== i) })} type="button" aria-label={t('Remove')}><Icon name="trash" /></button>
               </div>
             ))}
             <button className="btn btn-sm" onClick={() => setOv({ ...ov, extraDeductions: [...(ov.extraDeductions ?? []), { label: '', amount: 0 }] })}>{t('+ Add deduction')}</button>

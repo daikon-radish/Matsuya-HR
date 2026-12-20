@@ -27,11 +27,14 @@ export function setLang(next: Lang) {
   window.location.reload();
 }
 
+/** '1 day(s)' → '1 day', '3 day(s)' → '3 days' */
+const plural = (text: string) => text.replace(/\b(\d+)((?: \w+)*? \w+)\(s\)/g, (_, n, words) => `${n}${words}${n === '1' ? '' : 's'}`);
+
 /** t('Copy {n} shift(s)', { n: 3 }) */
 export function t<K extends Key>(key: K, ...args: [Vars<K>] extends [never] ? [] : [Record<Vars<K>, string | number>]): string {
   const vars = args[0] as Record<string, string | number> | undefined;
   const text: string = lang === 'ja' ? ja[key] : key;
-  return vars ? text.replace(/\{(\w+)\}/g, (_, name) => String(vars[name])) : text;
+  return vars ? plural(text.replace(/\{(\w+)\}/g, (_, name) => String(vars[name]))) : text;
 }
 
 /** For text that comes from the database or the server: translated if we know it, otherwise shown as it is. */
@@ -41,7 +44,7 @@ export function tText(text: string): string {
 
 /** The same for saved English that has values filled in, e.g. 'Double tap at 08:56 ignored'. */
 export function tFilled(text: string, keys: Key[]): string {
-  if (lang === 'en') return text;
+  if (lang === 'en') return plural(text);
   for (const key of keys) {
     const names = [...key.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
     const parts = key.split(/\{\w+\}/).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));

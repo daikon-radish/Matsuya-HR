@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import LangSwitch from '../components/LangSwitch';
-import { t, tText } from '../lib/i18n';
+import PasswordInput from '../components/PasswordInput';
+import { errorMessage } from '../lib/data';
+import { t } from '../lib/i18n';
 import { supabase } from '../lib/supabase';
 
 export default function Login() {
@@ -17,24 +19,24 @@ export default function Login() {
     // On success keep showing "Signing in…" until the app has loaded the profile and replaces this page.
     if (error) {
       setBusy(false);
-      setError(error.message === 'Invalid login credentials' ? t('Wrong email or password.') : tText(error.message));
+      setError(error.message === 'Invalid login credentials' ? t('Wrong email or password.') : errorMessage(error));
     }
   }
 
   return (
     <div className="auth-page">
       <form className="card auth-card stack" onSubmit={submit}>
-        <div className="brand">
+        <h1 className="brand">
           <span className="brand-mark" style={{ color: '#fff' }}>M</span> Matsuya HR
-        </div>
-        {error && <div className="alert error">{error}</div>}
+        </h1>
+        {error && <div className="alert error" role="alert">{error}</div>}
         <label className="field">
           {t('Email')}
           <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
         <label className="field">
           {t('Password')}
-          <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+          <PasswordInput autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
         <button className="btn btn-primary" style={{ width: '100%' }} disabled={busy}>
           {busy ? t('Signing in…') : t('Sign in')}

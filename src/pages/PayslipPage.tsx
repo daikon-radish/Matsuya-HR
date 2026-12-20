@@ -1,4 +1,5 @@
 import { useNavigate, useParams } from 'react-router-dom';
+import LoadError from '../components/LoadError';
 import PayslipDoc from '../components/PayslipDoc';
 import { MONTH_NAMES } from '../lib/dates';
 import { loadSettings, useLoad } from '../lib/data';
@@ -32,15 +33,16 @@ export default function PayslipPage() {
 
   return (
     <>
+      <h1 className="sr">{title}</h1>
       <div className="row no-print mb">
         <button className="btn" onClick={() => navigate(-1)}>{t('← Back')}</button>
         <span className="spacer" />
         <button className="btn btn-primary" onClick={print} disabled={!slips.data?.length}>{t('Print / Save as PDF')}</button>
       </div>
-      {slips.error && <div className="alert error">{slips.error}</div>}
+      <LoadError from={[slips, settings]} />
       {slips.loading || settings.loading ? (
         <div className="loading">{t('Loading…')}</div>
-      ) : !slips.data?.length ? (
+      ) : slips.error || settings.error ? null : !slips.data?.length ? (
         <div className="card empty">{t('Payslip not found.')}</div>
       ) : (
         <div className="stack">

@@ -5,11 +5,15 @@ import interactionPlugin, { type EventResizeDoneArg } from '@fullcalendar/intera
 import FullCalendar from '@fullcalendar/react';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ask, toast } from '../../components/dialogs';
+import Icon from '../../components/Icon';
+import LoadError from '../../components/LoadError';
+import RosterGrid from '../../components/RosterGrid';
 import ShiftModal, { draftFromShift, type ShiftDraft } from '../../components/ShiftModal';
 import { useAuth } from '../../lib/auth';
 import { availabilityOn, describe } from '../../lib/availability';
-import { addDays, eachDay, formatDate, localHM, localYMD, shiftHours, WEEKDAY_SHORT, weekday } from '../../lib/dates';
-import { employeeColor, errorMessage, hhmm, loadHolidays, loadStaff, useLoad } from '../../lib/data';
+import { addDays, eachDay, formatDate, formatDay, formatDayShort, localHM, localYMD, shiftHours, startOfWeek, todayYMD, WEEKDAY_SHORT, weekday } from '../../lib/dates';
+import { employeeColor, errorMessage, hhmm, loadHolidays, loadLeaveTypes, loadStaff, useLoad } from '../../lib/data';
 import { downloadWorkbook } from '../../lib/excel';
 import { getLang, inEnglish, t, tText } from '../../lib/i18n';
 import { must, supabase } from '../../lib/supabase';
@@ -39,10 +43,15 @@ export function holidayEvents(holidays: Holiday[]): EventInput[] {
   return holidays.map((h) => ({ start: h.date, allDay: true, display: 'background', backgroundColor: '#fde68a', title: tText(h.name) }));
 }
 
+/** By person (a week's table) or the calendar, remembered by this browser. */
+type Layout = 'people' | 'calendar';
+const LAYOUT = 'roster-layout';
+
 export default function Roster() {
   const { isHR } = useAuth();
   const employees = useLoad(async () => (await loadStaff(isHR)).filter((e) => e.active), [isHR]);
   const holidays = useLoad(loadHolidays, []);
+  const types = useLoad(loadLeaveTypes, []);
   const availability = useLoad(async () => must(await supabase.from('availability').select('*')) as Availability[], []);
   const [range, setRange] = useState<{ start: string; end: string } | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]);
@@ -52,6 +61,21 @@ export default function Roster() {
   const [modal, setModal] = useState<ShiftDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState('timeGridWeek');
+  const [layout, setLayout] = useState<Layout>(() => (localStorage.getItem(LAYOUT) === 'calendar' ? 'calendar' : 'people'));
+  const [week, setWeek] = useState(() => startOfWeek(todayYMD()));
+  const [loaded, setLoaded] = useState(false);
+  const isWeek = layout === 'people' || view === 'timeGridWeek';
+
+  // The calendar sets the dates itself; the table goes by week.
+  useEffect(() => {
+    if (layout === 'people') setRange({ start: week, end: addDays(week, 7) });
+  }, [layout, week]);
+
+  function choose(next: Layout) {
+    localStorage.setItem(LAYOUT, next);
+    if (next === 'people' && range) setWeek(startOfWeek(view === 'timeGridWeek' || view === 'timeGridDay' ? range.start : todayYMD()));
+    setLayout(next);
+  }
 
   const loadRange = useCallback(async () => {
     if (!range) return;
@@ -64,6 +88,7 @@ export default function Roster() {
       ]);
       setShifts(must(s) as Shift[]);
       setLeave((must(l) as Away[]).map((x) => ({ ...x, leave_type: x.leave_type ?? null })));
+      setLoaded(true);
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -112,22 +137,12 @@ export default function Roster() {
     setRange({ start: localYMD(arg.start), end: localYMD(arg.end) });
   }
 
+  const addShift = (employee_id: string, date: string, start_time = '10:00', end_time = '18:00') =>
+    setModal({ employee_id, date, start_time, end_time, break_minutes: 60, actual_start: '', actual_end: '', actual_break_minutes: '', status: 'scheduled', day_type: 'auto', note: '' });
+
   function onSelect(arg: DateSelectArg) {
-    const date = localYMD(arg.start);
-    const timed = !arg.allDay;
-    setModal({
-      employee_id: overlay,
-      date,
-      start_time: timed ? localHM(arg.start) : '10:00',
-      end_time: timed ? localHM(arg.end) : '18:00',
-      break_minutes: 60,
-      actual_start: '',
-      actual_end: '',
-      actual_break_minutes: '',
-      status: 'scheduled',
-      day_type: 'auto',
-      note: '',
-    });
+    if (arg.allDay) addShift(overlay, localYMD(arg.start));
+    else addShift(overlay, localYMD(arg.start), localHM(arg.start), localHM(arg.end));
   }
 
   function onClick(arg: EventClickArg) {
@@ -145,6 +160,11 @@ export default function Roster() {
           .update({ date: localYMD(arg.event.start), start_time: localHM(arg.event.start), end_time: localHM(arg.event.end), actual_start: null, actual_end: null })
           .eq('id', s.id),
       );
+      // Easy to do by accident, so it can be taken back.
+      toast(t('Shift moved to {when}', { when: `${formatDayShort(localYMD(arg.event.start))}, ${localHM(arg.event.start)}–${localHM(arg.event.end)}` }), async () => {
+        must(await supabase.from('shifts').update({ date: s.date, start_time: s.start_time, end_time: s.end_time, actual_start: s.actual_start, actual_end: s.actual_end }).eq('id', s.id));
+        loadRange();
+      });
       loadRange();
     } catch (err) {
       arg.revert();
@@ -153,7 +173,8 @@ export default function Roster() {
   }
 
   async function copyPreviousWeek() {
-    if (!range || view !== 'timeGridWeek') return;
+    if (!range || !isWeek) return;
+    setError(null);
     const prevStart = addDays(range.start, -7);
     try {
       const [p, c] = await Promise.all([
@@ -169,7 +190,7 @@ export default function Roster() {
       if (!toCopy.length) return setError(t('Every shift from the previous week is already in this week.'));
       const skipped = prev.length - toCopy.length;
       const msg = t('Copy {n} shift(s) from the week of {date} into this week?', { n: toCopy.length, date: formatDate(prevStart) }) + (skipped ? ` ${t('{n} already here will be skipped.', { n: skipped })}` : '');
-      if (!confirm(msg)) return;
+      if (!(await ask(msg, t('Copy shifts')))) return;
       const rows = toCopy.map((s) => ({
         employee_id: s.employee_id,
         date: addDays(s.date, 7),
@@ -180,7 +201,11 @@ export default function Roster() {
         day_type: s.day_type,
         note: s.note,
       }));
-      must(await supabase.from('shifts').insert(rows));
+      const added = must(await supabase.from('shifts').insert(rows).select('id')) as { id: string }[];
+      toast(t('{n} shift(s) copied', { n: added.length }), async () => {
+        must(await supabase.from('shifts').delete().in('id', added.map((x) => x.id)));
+        loadRange();
+      });
       loadRange();
     } catch (err) {
       setError(errorMessage(err));
@@ -237,19 +262,43 @@ export default function Roster() {
       <div className="page-head">
         <div>
           <h1>{t('Roster')}</h1>
-          <p>{t('Drag across the calendar to add a shift. Drag a shift to move it.')}</p>
+          <p>{layout === 'people' ? t('Who works when. Click a shift to change it, or an empty space to add one.') : t('Drag across the calendar to add a shift. Drag a shift to move it.')}</p>
         </div>
         <div className="row">
-          {view === 'timeGridWeek' && <button className="btn" onClick={copyPreviousWeek}>{t('Copy last week')}</button>}
+          {isWeek && <button className="btn" onClick={copyPreviousWeek}>{t('Copy last week')}</button>}
           <button className="btn" onClick={() => inEnglish(exportExcel)}>{t('Export to Excel')}</button>
+          <button className="btn btn-primary" onClick={() => addShift('', range && todayYMD() >= range.start && todayYMD() < range.end ? todayYMD() : range?.start ?? todayYMD())}><Icon name="plus" /> {t('Add shift')}</button>
         </div>
       </div>
-      {error && <div className="alert error" onClick={() => setError(null)}>{error}</div>}
+      <LoadError from={[employees, holidays, availability]} />
+      {error && <div className="alert error row" role="alert"><span>{error}</span><button className="btn btn-sm" onClick={() => setError(null)}>{t('Close')}</button></div>}
       <div className="card calendar-card">
+        <div className="row mb roster-tools">
+          {layout === 'people' && (
+            <div className="row" style={{ flexWrap: 'nowrap' }}>
+              <button type="button" className="btn btn-icon" aria-label={t('Previous week')} onClick={() => setWeek(addDays(week, -7))}><Icon name="left" /></button>
+              <strong className="week-title" aria-live="polite">{formatDayShort(week)} – {formatDay(addDays(week, 6))}</strong>
+              <button type="button" className="btn btn-icon" aria-label={t('Next week')} onClick={() => setWeek(addDays(week, 7))}><Icon name="chevron" /></button>
+              {week !== startOfWeek(todayYMD()) && <button type="button" className="btn" onClick={() => setWeek(startOfWeek(todayYMD()))}>{t('This week')}</button>}
+            </div>
+          )}
+          <div className="segmented" role="group" aria-label={t('Layout')} style={{ marginLeft: 'auto' }}>
+            <button type="button" aria-pressed={layout === 'people'} onClick={() => choose('people')}>{t('By person')}</button>
+            <button type="button" aria-pressed={layout === 'calendar'} onClick={() => choose('calendar')}>{t('Calendar')}</button>
+          </div>
+        </div>
+        {layout === 'people' && (!loaded || !employees.data ? (
+          !error && !employees.error && <div className="loading">{t('Loading…')}</div>
+        ) : empList.length ? (
+          <RosterGrid days={eachDay(week, addDays(week, 6))} employees={empList} shifts={shifts} leave={leave.map((l) => ({ ...l, leave_type: tText(types.data?.find((x) => x.code === l.leave_type)?.name ?? l.leave_type ?? '') || null }))} availability={availability.data ?? []} holidays={holidays.data ?? []} onAdd={addShift} onOpen={(x) => setModal(draftFromShift(x))} />
+        ) : (
+          <div className="empty">{t('No employees yet.')}</div>
+        ))}
+        {layout === 'calendar' && <>
         <div className="row mb" style={{ justifyContent: 'space-between' }}>
-          <div className="legend">
+          <div className="legend" role="group" aria-label={t('Show/hide')}>
             {empList.map((e) => (
-              <button key={e.id} className={hidden.has(e.id) ? 'off' : ''} onClick={() => toggle(e.id)} title={t('Show/hide')}>
+              <button key={e.id} type="button" aria-pressed={!hidden.has(e.id)} className={hidden.has(e.id) ? 'off' : ''} onClick={() => toggle(e.id)} title={t('Show/hide')}>
                 <span className="dot" style={{ background: employeeColor(e) }} />
                 {e.full_name}
               </button>
@@ -266,7 +315,9 @@ export default function Roster() {
         <FullCalendar
           plugins={[timeGridPlugin, dayGridPlugin, interactionPlugin]}
           locale={calendarLocale}
-          initialView="timeGridWeek"
+          initialView={window.innerWidth < 700 ? 'timeGridDay' : 'timeGridWeek'}
+          initialDate={week}
+          slotEventOverlap={false}
           headerToolbar={{ left: 'prev,next today', center: 'title', right: 'timeGridDay,timeGridWeek,dayGridMonth' }}
           firstDay={1}
           height="auto"
@@ -287,6 +338,7 @@ export default function Roster() {
           eventDrop={onMove}
           eventResize={onMove}
         />
+        </>}
       </div>
       {modal && (
         <ShiftModal

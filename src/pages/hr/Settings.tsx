@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { toast, toastError, useUnsaved } from '../../components/dialogs';
+import Icon from '../../components/Icon';
+import LoadError from '../../components/LoadError';
 import NumberInput from '../../components/NumberInput';
 import { formatDay } from '../../lib/dates';
 import { errorMessage, loadHolidays, loadLeaveTypes, loadSettings, useLoad } from '../../lib/data';
@@ -11,7 +14,6 @@ export default function Settings() {
   const settings = useLoad(loadSettings, []);
   const [company, setCompany] = useState<CompanySettings | null>(null);
   const [payroll, setPayroll] = useState<PayrollSettings | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     if (settings.data) {
@@ -20,12 +22,16 @@ export default function Settings() {
     }
   }, [settings.data]);
 
+  const dirty = Boolean(settings.data && company && payroll) && JSON.stringify([company, payroll]) !== JSON.stringify([settings.data!.company, settings.data!.payroll]);
+  useUnsaved(dirty);
+
   async function saveSettings() {
     try {
       must(await supabase.from('settings').upsert([{ key: 'company', value: company }, { key: 'payroll', value: payroll }]));
-      setMsg({ ok: true, text: t('Settings saved') });
+      toast(t('Settings saved'));
+      settings.reload();
     } catch (err) {
-      setMsg({ ok: false, text: errorMessage(err) });
+      toastError(err);
     }
   }
 
@@ -38,7 +44,7 @@ export default function Settings() {
         </div>
         <BackupButton />
       </div>
-      {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`}>{msg.text}</div>}
+      <LoadError from={[settings]} />
 
       {company && payroll && (
         <div className="grid grid-2">
@@ -63,7 +69,7 @@ export default function Settings() {
               <input type="checkbox" checked={payroll.ot_auto} onChange={(e) => setPayroll({ ...payroll, ot_auto: e.target.checked })} />
               {t('Work out overtime automatically from timesheets')}
             </label>
-            <p className="muted small" style={{ marginTop: -6 }}>
+            <p className="muted small" style={{ marginTop: 4 }}>
               {payroll.ot_auto
                 ? t('Hours beyond the limits below are paid as overtime. You can still change OT hours on each payslip.')
                 : t('Overtime is entered by hand on each payslip. The payslip shows how much the timesheets suggest, using the limits below.')}
@@ -93,10 +99,10 @@ export default function Settings() {
         </div>
       )}
       <div className="row mt mb">
-        <button className="btn btn-primary" onClick={saveSettings} disabled={!company}>{t('Save settings')}</button>
+        <button className="btn btn-primary" onClick={saveSettings} disabled={!dirty}>{t('Save settings')}</button>
       </div>
 
-      <div className="grid grid-2">
+      <div className="grid grid-2 settings-lists">
         <HolidaysCard />
         <LeaveTypesCard />
       </div>
@@ -113,7 +119,8 @@ function HolidaysCard() {
   const list = (holidays.data ?? []).filter((h) => h.date.startsWith(String(year)));
 
   async function add() {
-    if (!date || !name) return;
+    if (!date || !name.trim()) return setError(t('Pick a date and type the name.'));
+    setError(null);
     try {
       must(await supabase.from('holidays').upsert({ date, name }));
       setDate('');
@@ -123,10 +130,14 @@ function HolidaysCard() {
       setError(errorMessage(err));
     }
   }
-  async function remove(d: string) {
+  async function remove(h: { date: string; name: string }) {
     try {
-      must(await supabase.from('holidays').delete().eq('date', d));
+      must(await supabase.from('holidays').delete().eq('date', h.date));
       holidays.reload();
+      toast(t('{name} removed', { name: tText(h.name) }), async () => {
+        must(await supabase.from('holidays').upsert(h));
+        holidays.reload();
+      });
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -136,27 +147,27 @@ function HolidaysCard() {
     <div className="card">
       <div className="card-head">
         <h2>{t('Public holidays')}</h2>
-        <select value={year} onChange={(e) => setYear(Number(e.target.value))} style={{ width: 100 }}>
+        <select aria-label={t('Year')} value={year} onChange={(e) => setYear(Number(e.target.value))} style={{ width: 100 }}>
           {[year - 1, year, year + 1].map((y) => <option key={y}>{y}</option>)}
         </select>
       </div>
       <p className="muted small">{t("MOM publishes next year's list around June. When a holiday falls on a Sunday, add the Monday in lieu too.")}</p>
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
       <table className="table">
         <tbody>
           {list.map((h) => (
             <tr key={h.date}>
               <td className="nowrap">{formatDay(h.date)}</td>
               <td>{tText(h.name)}</td>
-              <td className="right"><button className="btn btn-ghost btn-sm" onClick={() => remove(h.date)}>✕</button></td>
+              <td className="right"><button type="button" className="btn btn-ghost btn-sm btn-icon" aria-label={t('Remove {name}', { name: tText(h.name) })} onClick={() => remove(h)}><Icon name="trash" /></button></td>
             </tr>
           ))}
         </tbody>
       </table>
       {!list.length && <div className="empty">{t('No holidays entered for {year}.', { year })}</div>}
-      <div className="row mt" style={{ flexWrap: 'nowrap' }}>
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={{ width: 160 }} />
-        <input placeholder={t('Holiday name')} value={name} onChange={(e) => setName(e.target.value)} />
+      <div className="row mt" style={{ flexWrap: 'wrap' }}>
+        <input type="date" aria-label={t('Date')} value={date} onChange={(e) => setDate(e.target.value)} style={{ width: 160 }} />
+        <input aria-label={t('Holiday name')} placeholder={t('Holiday name')} value={name} onChange={(e) => setName(e.target.value)} style={{ flex: 1, minWidth: 140 }} />
         <button className="btn" onClick={add}>{t('Add')}</button>
       </div>
     </div>
@@ -166,7 +177,7 @@ function HolidaysCard() {
 function LeaveTypesCard() {
   const types = useLoad(loadLeaveTypes, []);
   const [rows, setRows] = useState<LeaveType[]>([]);
-  const [msg, setMsg] = useState<string | null>(null);
+  useUnsaved(Boolean(types.data && rows.length) && JSON.stringify(rows) !== JSON.stringify(types.data));
   useEffect(() => setRows(types.data ?? []), [types.data]);
 
   const set = (i: number, patch: Partial<LeaveType>) => setRows(rows.map((r, j) => (i === j ? { ...r, ...patch } : r)));
@@ -176,10 +187,10 @@ function LeaveTypesCard() {
     try {
       const clean = rows.filter((r) => r.code.trim() && r.name.trim()).map((r, i) => ({ ...r, code: r.code.trim().toUpperCase(), sort_order: i + 1 }));
       must(await supabase.from('leave_types').upsert(clean));
-      setMsg('Saved');
+      toast(t('Leave types saved'));
       types.reload();
     } catch (err) {
-      setMsg(errorMessage(err));
+      toastError(err);
     }
   }
 
@@ -187,7 +198,6 @@ function LeaveTypesCard() {
     <div className="card">
       <div className="card-head">
         <h2>{t('Leave types')}</h2>
-        {msg && <span className={`badge ${msg === 'Saved' ? 'ok' : 'danger'}`}>{tText(msg)}</span>}
       </div>
       <p className="muted small">{t('Annual, sick and hospitalisation leave default to Employment Act entitlements. For other types, "Days" is the yearly default for everyone.')}</p>
       <div className="table-wrap">
@@ -198,15 +208,15 @@ function LeaveTypesCard() {
           <tbody>
             {rows.map((r, i) => (
               <tr key={i}>
-                <td style={{ width: 110 }}>
-                  <input value={r.code} disabled={Boolean(types.data?.some((t) => t.code === r.code))} onChange={(e) => set(i, { code: e.target.value })} />
+                <td style={{ minWidth: 110 }}>
+                  <input aria-label={t('Code')} value={r.code} disabled={Boolean(types.data?.some((t) => t.code === r.code))} onChange={(e) => set(i, { code: e.target.value })} />
                 </td>
-                <td><input value={r.name} onChange={(e) => set(i, { name: e.target.value })} />{tText(r.name) !== r.name && <div className="muted small">{tText(r.name)}</div>}</td>
-                <td><input type="checkbox" checked={r.paid} onChange={(e) => set(i, { paid: e.target.checked })} /></td>
-                <td><input type="checkbox" checked={r.track_balance} onChange={(e) => set(i, { track_balance: e.target.checked })} /></td>
-                <td style={{ width: 90 }}>
+                <td style={{ minWidth: 170 }}><input aria-label={t('Name')} value={r.name} onChange={(e) => set(i, { name: e.target.value })} />{tText(r.name) !== r.name && <div className="muted small">{tText(r.name)}</div>}</td>
+                <td><input type="checkbox" aria-label={t('Paid')} checked={r.paid} onChange={(e) => set(i, { paid: e.target.checked })} /></td>
+                <td><input type="checkbox" aria-label={t('Track balance')} checked={r.track_balance} onChange={(e) => set(i, { track_balance: e.target.checked })} /></td>
+                <td style={{ minWidth: 80 }}>
                   {statutory(r.code) ? <span className="muted small">{t('by law')}</span> : (
-                    <input type="number" min="0" step="0.5" value={r.default_days ?? ''} onChange={(e) => set(i, { default_days: e.target.value === '' ? null : Number(e.target.value) })} />
+                    <input type="number" min="0" step="0.5" aria-label={t('Days')} value={r.default_days ?? ''} onChange={(e) => set(i, { default_days: e.target.value === '' ? null : Number(e.target.value) })} />
                   )}
                 </td>
               </tr>
@@ -237,9 +247,10 @@ function BackupButton() {
         sheets.push({ name: t, rows: [cols, ...rows.map((r) => cols.map((c) => cell(r[c])))] });
       }
       const stamp = new Date().toISOString().slice(0, 10);
-      downloadWorkbook(`Matsuya HR backup ${stamp}.xlsx`, sheets);
+      await downloadWorkbook(`Matsuya HR backup ${stamp}.xlsx`, sheets);
+      toast(t('Backup downloaded'));
     } catch (err) {
-      alert(errorMessage(err));
+      toastError(err);
     }
     setBusy(false);
   }

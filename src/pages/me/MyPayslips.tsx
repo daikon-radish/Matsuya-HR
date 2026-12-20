@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import LoadError from '../../components/LoadError';
 import { useAuth } from '../../lib/auth';
 import { formatMonth } from '../../lib/dates';
 import { fmtMoney, useLoad } from '../../lib/data';
@@ -24,20 +25,20 @@ export default function MyPayslips() {
         </div>
       </div>
       <div className="card">
-        {slips.error && <div className="alert error">{slips.error}</div>}
+        <LoadError from={[slips]} />
         <div className="table-wrap">
-          <table className="table">
+          <table className="table stack-table">
             <thead>
-              <tr><th>{t('Month')}</th><th className="num">{t('Total earnings')}</th><th className="num">{t('CPF (you)')}</th><th className="num">{t('Net pay')}</th><th></th></tr>
+              <tr><th>{t('Month')}</th><th className="num">{t('Total earnings')}</th><th className="num">{t('CPF (you)')}</th><th className="num">{t('Net pay')}</th><th><span className="sr">{t('Actions')}</span></th></tr>
             </thead>
             <tbody>
               {(slips.data ?? []).map((p) => (
                 <tr key={p.id}>
-                  <td>{formatMonth(p.year, p.month)}</td>
-                  <td className="num">{fmtMoney(p.result.totalEarnings)}</td>
-                  <td className="num">{fmtMoney(p.result.cpf.employee)}</td>
-                  <td className="num"><strong>{fmtMoney(p.net)}</strong></td>
-                  <td className="right"><Link className="btn btn-sm" to={`/payslip/${p.id}`}>{t('View / PDF')}</Link></td>
+                  <td className="lead"><strong>{formatMonth(p.year, p.month)}</strong></td>
+                  <td className="num" data-label={t('Total earnings')}>{fmtMoney(p.result.totalEarnings)}</td>
+                  <td className="num" data-label={t('CPF (you)')}>{fmtMoney(p.result.cpf.employee)}</td>
+                  <td className="num" data-label={t('Net pay')}><strong>{fmtMoney(p.net)}</strong></td>
+                  <td className="right acts"><Link className="btn btn-sm" to={`/payslip/${p.id}`}>{t('View / PDF')}</Link></td>
                 </tr>
               ))}
             </tbody>

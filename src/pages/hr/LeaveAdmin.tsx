@@ -1,4 +1,7 @@
 import { useMemo, useState } from 'react';
+import { ask, askText, toast } from '../../components/dialogs';
+import Icon from '../../components/Icon';
+import LoadError from '../../components/LoadError';
 import LeaveForm, { openAttachment } from '../../components/LeaveForm';
 import { formatDate } from '../../lib/dates';
 import { errorMessage, loadEmployees, loadHolidays, loadLeaveTypes, useLoad } from '../../lib/data';
@@ -6,7 +9,7 @@ import { downloadWorkbook } from '../../lib/excel';
 import { computeBalances } from '../../lib/leaveBalance';
 import { inEnglish, t, tText } from '../../lib/i18n';
 import { must, supabase } from '../../lib/supabase';
-import type { LeaveEntitlement, LeaveRequest } from '../../lib/types';
+import { LEAVE_STATUS, type LeaveEntitlement, type LeaveRequest } from '../../lib/types';
 
 const STATUS_BADGE: Record<LeaveRequest['status'], string> = { pending: 'warn', approved: 'ok', rejected: 'danger', cancelled: '' };
 
@@ -39,22 +42,39 @@ export default function LeaveAdmin() {
   };
   const tracked = (types.data ?? []).filter((t) => t.track_balance);
 
+  const nameOf = (r: LeaveRequest) => byId.get(r.employee_id)?.full_name ?? '';
+  const change = async (r: LeaveRequest, patch: Partial<LeaveRequest>) => {
+    must(await supabase.from('leave_requests').update(patch).eq('id', r.id));
+    requests.reload();
+  };
+
   async function decide(r: LeaveRequest, status: 'approved' | 'rejected' | 'cancelled') {
-    const note = status === 'rejected' ? prompt(t('Reason for rejecting (optional, the employee will see it):')) : null;
-    if (status === 'rejected' && note === null) return;
+    let note: string | null = null;
+    if (status === 'rejected') {
+      note = await askText(t('Reject leave for {name}?', { name: nameOf(r) }), t('Reason (optional, they will see it)'), t('Reject'));
+      if (note === null) return;
+    }
+    if (status === 'approved') {
+      const left = balancesFor(r.employee_id).find((b) => b.code === r.leave_type)?.remaining;
+      if (left != null && left < Number(r.days) && !(await ask(`${t('{name} has only {n} day(s) of this leave left.', { name: nameOf(r), n: Math.max(0, left) })}\n${t('This request is for {n} day(s).', { n: Number(r.days) })}`, t('Approve anyway')))) return;
+    }
+    if (status === 'cancelled' && !(await ask(t("Cancel {name}'s approved leave?", { name: nameOf(r) }), t('Cancel leave'), { danger: true }))) return;
+    setError(null);
     try {
-      must(await supabase.from('leave_requests').update({ status, hr_note: note || r.hr_note }).eq('id', r.id));
-      requests.reload();
+      await change(r, { status, hr_note: note || r.hr_note });
+      const said = { approved: t('Leave approved for {name}', { name: nameOf(r) }), rejected: t('Leave rejected for {name}', { name: nameOf(r) }), cancelled: t('Leave cancelled for {name}', { name: nameOf(r) }) }[status];
+      toast(said, () => change(r, { status: r.status, hr_note: r.hr_note }));
     } catch (err) {
       setError(errorMessage(err));
     }
   }
 
   async function remove(r: LeaveRequest) {
-    if (!confirm(t('Delete this leave record permanently?'))) return;
+    if (!(await ask(`${t('Delete this leave record permanently?')}\n${nameOf(r)}, ${formatDate(r.start_date)}`, t('Delete record'), { danger: true }))) return;
     try {
       if (r.attachment_path) await supabase.storage.from('leave-attachments').remove([r.attachment_path]);
       must(await supabase.from('leave_requests').delete().eq('id', r.id));
+      toast(t('Record deleted'));
       requests.reload();
     } catch (err) {
       setError(errorMessage(err));
@@ -86,75 +106,81 @@ export default function LeaveAdmin() {
           <p>{t('Approve requests, record MC and leave, and track balances.')}</p>
         </div>
         <div className="row">
-          <select value={year} onChange={(e) => setYear(Number(e.target.value))} style={{ width: 100 }}>
+          <select aria-label={t('Year')} value={year} onChange={(e) => setYear(Number(e.target.value))} style={{ width: 100 }}>
             {[year - 1, year, year + 1].map((y) => <option key={y}>{y}</option>)}
           </select>
           <button className="btn" onClick={() => inEnglish(exportExcel)}>{t('Export to Excel')}</button>
           <button className="btn btn-primary" onClick={() => setShowForm(true)}>{t('Record leave')}</button>
         </div>
       </div>
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
+      <LoadError from={[employees, types, holidays, requests, entitlements]} />
       <div className="tabs">
-        <button className={tab === 'pending' ? 'active' : ''} onClick={() => setTab('pending')}>{t('Pending ({n})', { n: pending.length })}</button>
-        <button className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>{t('All requests')}</button>
-        <button className={tab === 'balances' ? 'active' : ''} onClick={() => setTab('balances')}>{t('Balances')}</button>
+        <button aria-current={tab === 'pending' || undefined} className={tab === 'pending' ? 'active' : ''} onClick={() => setTab('pending')}>{t('Pending ({n})', { n: pending.length })}</button>
+        <button aria-current={tab === 'all' || undefined} className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>{t('All requests')}</button>
+        <button aria-current={tab === 'balances' || undefined} className={tab === 'balances' ? 'active' : ''} onClick={() => setTab('balances')}>{t('Balances')}</button>
       </div>
 
       {tab !== 'balances' ? (
         <div className="card">
           <div className="card-head">
             <h2>{tab === 'pending' ? t('Waiting for approval') : t('{year} requests', { year })}</h2>
-            <select value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 220 }}>
+            <select aria-label={t('Employee')} value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 220 }}>
               <option value="">{t('All employees')}</option>
               {empList.map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
             </select>
           </div>
           <div className="table-wrap">
-            <table className="table">
+            <table className="table stack-table">
               <thead>
-                <tr><th>{t('Employee')}</th><th>{t('Type')}</th><th>{t('Dates')}</th><th className="num">{t('Days')}</th><th>{t('Reason')}</th><th>{t('Status')}</th><th></th></tr>
+                <tr><th>{t('Employee')}</th><th>{t('Type')}</th><th>{t('Dates')}</th><th className="num">{t('Days')}</th><th>{t('Reason')}</th>{tab === 'all' && <th>{t('Status')}</th>}<th><span className="sr">{t('Actions')}</span></th></tr>
               </thead>
               <tbody>
                 {shown.map((r) => {
                   const bal = r.status === 'pending' ? balancesFor(r.employee_id).find((b) => b.code === r.leave_type) : undefined;
                   return (
                     <tr key={r.id}>
-                      <td>{byId.get(r.employee_id)?.full_name}</td>
-                      <td>{typeName(r.leave_type)}</td>
-                      <td className="nowrap">{formatDate(r.start_date)}{r.end_date !== r.start_date && ` – ${formatDate(r.end_date)}`}{r.half_day && ' (½)'}</td>
-                      <td className="num">
-                        {Number(r.days)}
-                        {bal?.remaining != null && <div className={`small ${bal.remaining - Number(r.days) < 0 ? '' : 'muted'}`} style={bal.remaining - Number(r.days) < 0 ? { color: 'var(--danger)' } : {}}>{t('{n} left', { n: bal.remaining })}</div>}
+                      <td className="lead"><strong>{nameOf(r)}</strong></td>
+                      <td data-label={t('Type')}>{typeName(r.leave_type)}</td>
+                      <td className="nowrap" data-label={t('Dates')}>{formatDate(r.start_date)}{r.end_date !== r.start_date && ` – ${formatDate(r.end_date)}`}{r.half_day && ' (½)'}</td>
+                      <td className="num" data-label={t('Days')}>
+                        <span>
+                          {Number(r.days)}
+                          {bal?.remaining != null && <span className={`small ${bal.remaining < Number(r.days) ? 'short' : 'muted'}`}> ({t('{n} left', { n: Math.max(0, bal.remaining) })})</span>}
+                        </span>
                       </td>
-                      <td>
-                        {r.reason}
-                        {r.attachment_path && <div><button className="btn btn-ghost btn-sm" style={{ paddingLeft: 0 }} onClick={() => openAttachment(r.attachment_path!)}>{t('📎 View attachment')}</button></div>}
-                        {r.hr_note && <div className="muted small">{t('HR')}: {r.hr_note}</div>}
-                      </td>
-                      <td><span className={`badge ${STATUS_BADGE[r.status]}`}>{t(r.status)}</span></td>
-                      <td className="right nowrap">
+                      <td data-label={t('Reason')}>{(r.reason || r.attachment_path || r.hr_note) && (
+                        <span>
+                          {r.reason}
+                          {r.attachment_path && <span className="block"><button type="button" className="btn-link link" onClick={() => openAttachment(r.attachment_path!)}><Icon name="clip" size={14} /> {t('View attachment')}</button></span>}
+                          {r.hr_note && <span className="block muted small">{t('HR')}: {r.hr_note}</span>}
+                        </span>
+                      )}</td>
+                      {tab === 'all' && <td data-label={t('Status')}><span className={`badge ${STATUS_BADGE[r.status]}`}>{t(LEAVE_STATUS[r.status])}</span></td>}
+                      <td className="right nowrap acts">
                         {r.status === 'pending' && (
                           <>
                             <button className="btn btn-sm btn-primary" onClick={() => decide(r, 'approved')}>{t('Approve')}</button>{' '}
                             <button className="btn btn-sm" onClick={() => decide(r, 'rejected')}>{t('Reject')}</button>
                           </>
                         )}
-                        {r.status === 'approved' && <button className="btn btn-sm" onClick={() => decide(r, 'cancelled')}>{t('Cancel leave')}</button>}{' '}
-                        <button className="btn btn-sm btn-ghost btn-danger" onClick={() => remove(r)} title={t('Delete')}>✕</button>
+                        {r.status === 'approved' && <button className="btn btn-sm" onClick={() => decide(r, 'cancelled')}>{t('Cancel leave')}</button>}
+                        {/* Deleting is for mistakes, so it isn't next to Approve. */}
+                        {tab === 'all' && r.status !== 'pending' && <>{' '}<button className="btn btn-sm btn-ghost btn-icon" onClick={() => remove(r)} title={t('Delete record')} aria-label={t('Delete record')}><Icon name="trash" /></button></>}
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-            {!shown.length && <div className="empty">{tab === 'pending' ? t('Nothing waiting. 🎉') : t('No leave this year.')}</div>}
+            {!shown.length && !requests.error && <div className="empty">{requests.loading ? t('Loading…') : tab === 'pending' ? t('Nothing waiting.') : t('No leave this year.')}</div>}
           </div>
         </div>
       ) : (
         <div className="card">
           <p className="muted small">{t("Days left = entitlement − approved leave in {year}. Hospitalisation includes outpatient sick leave, as under the Employment Act. Set custom entitlements on each employee's page.", { year })}</p>
           <div className="table-wrap">
-            <table className="table">
+            <table className="table stack-table">
               <thead>
                 <tr>
                   <th>{t('Employee')}</th>
@@ -166,12 +192,12 @@ export default function LeaveAdmin() {
                   const b = balancesFor(e.id);
                   return (
                     <tr key={e.id}>
-                      <td>{e.full_name}</td>
+                      <td className="lead"><strong>{e.full_name}</strong></td>
                       {tracked.map((type) => {
                         const x = b.find((y) => y.code === type.code);
                         return (
-                          <td key={type.code} className="num">
-                            {x?.entitlement == null ? '—' : <><strong>{x.remaining}</strong><span className="muted"> / {x.entitlement}</span></>}
+                          <td key={type.code} className="num" data-label={tText(type.name)}>
+                            <span>{x?.entitlement == null ? '—' : <><strong>{x.remaining}</strong><span className="muted"> / {x.entitlement}</span></>}</span>
                             {x?.pending ? <div className="small muted">{t('{n} day(s) pending', { n: x.pending })}</div> : null}
                           </td>
                         );

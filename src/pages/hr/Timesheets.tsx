@@ -1,12 +1,15 @@
-import { useMemo, useRef, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ask, toast } from '../../components/dialogs';
+import Icon from '../../components/Icon';
+import LoadError from '../../components/LoadError';
 import Modal from '../../components/Modal';
 import MonthPicker, { currentMonth } from '../../components/MonthPicker';
 import ShiftModal, { draftFromShift, type ShiftDraft } from '../../components/ShiftModal';
 import { useAuth } from '../../lib/auth';
 import { needsWork, summarise } from '../../lib/clock';
 import { loadDraft } from '../../lib/clockDraft';
-import { formatDate, formatDay, monthRange, shiftHours, todayYMD, WEEKDAY_SHORT, weekday } from '../../lib/dates';
+import { addDays, formatDate, formatDay, monthRange, shiftHours, todayYMD, WEEKDAY_SHORT, weekday } from '../../lib/dates';
 import { employeeColor, errorMessage, hhmm, loadHolidays, loadStaff, useLoad } from '../../lib/data';
 import { downloadWorkbook, parseDateCell, parseTimeCell, readFirstSheet } from '../../lib/excel';
 import { inEnglish, t } from '../../lib/i18n';
@@ -18,6 +21,8 @@ function paidHours(s: Shift): number {
   if (s.actual_start && s.actual_end) return shiftHours(s.actual_start, s.actual_end, s.actual_break_minutes ?? s.break_minutes);
   return shiftHours(s.start_time, s.end_time, s.break_minutes);
 }
+
+const STATUS = { scheduled: 'Scheduled', worked: 'Worked', absent: 'Absent' } as const;
 
 interface ImportRow {
   line: number;
@@ -50,40 +55,49 @@ export default function Timesheets() {
   const empList = employees.data ?? [];
   const byId = useMemo(() => new Map(empList.map((e) => [e.id, e])), [empList]);
   const phDates = useMemo(() => new Set((holidays.data ?? []).map((h) => h.date)), [holidays.data]);
-  const list = (shifts.data ?? []).filter((s) => !filter || s.employee_id === filter);
+  const [show, setShow] = useState<'all' | 'confirm' | 'absent'>('all');
+  const today = todayYMD();
+  // Only shifts that have already happened can be confirmed.
+  const unconfirmed = (s: Shift) => s.status === 'scheduled' && s.date < today;
+  const mine = (shifts.data ?? []).filter((s) => !filter || s.employee_id === filter);
+  const toConfirm = mine.filter(unconfirmed);
+  const absences = mine.filter((s) => s.status === 'absent');
+  const list = show === 'confirm' ? toConfirm : show === 'absent' ? absences : mine;
+  const dates = [...new Set(list.map((s) => s.date))];
+  // A month is over a hundred shifts, so start with the last week (or the first, for another month).
+  const [whole, setWhole] = useState(false);
+  const recent = dates.filter((d) => d <= today && d > addDays(today, -7));
+  const shownDates = whole || show !== 'all' || filter ? dates : recent.length ? recent : dates.slice(0, 7);
 
   const totals = useMemo(() => {
-    const m = new Map<string, { hours: number; shifts: number; ph: number; absent: number; unconfirmed: number }>();
+    const m = new Map<string, { hours: number; shifts: number; ph: number; absent: number; unconfirmed: number; toConfirm: number }>();
     for (const s of shifts.data ?? []) {
-      const x = m.get(s.employee_id) ?? { hours: 0, shifts: 0, ph: 0, absent: 0, unconfirmed: 0 };
+      const x = m.get(s.employee_id) ?? { hours: 0, shifts: 0, ph: 0, absent: 0, unconfirmed: 0, toConfirm: 0 };
       const h = paidHours(s);
       x.hours += h;
       if (s.status === 'absent') x.absent++;
       else x.shifts++;
       if (s.status === 'scheduled') x.unconfirmed++;
+      if (s.status === 'scheduled' && s.date < today) x.toConfirm++;
       if (phDates.has(s.date) && s.status !== 'absent') x.ph += h;
       m.set(s.employee_id, x);
     }
     return m;
-  }, [shifts.data, phDates]);
+  }, [shifts.data, phDates, today]);
 
-  async function confirmOne(s: Shift) {
-    try {
-      must(await supabase.from('shifts').update({ status: 'worked' }).eq('id', s.id));
-      shifts.reload();
-    } catch (err) {
-      setError(errorMessage(err));
-    }
+  async function setStatus(ids: string[], status: Shift['status']) {
+    must(await supabase.from('shifts').update({ status }).in('id', ids));
+    shifts.reload();
   }
 
-  async function confirmPast() {
-    const today = todayYMD();
-    const ids = (shifts.data ?? []).filter((s) => s.status === 'scheduled' && s.date < today).map((s) => s.id);
-    if (!ids.length) return setError(t('No past scheduled shifts to confirm this month.'));
-    if (!confirm(t('Mark {n} past shift(s) as worked, using the scheduled hours?', { n: ids.length }))) return;
+  /** Marks shifts as worked at their planned times, and offers to take it back. */
+  async function confirmShifts(which: Shift[]) {
+    const ids = which.map((s) => s.id);
+    if (ids.length > 1 && !(await ask(t('Mark {n} past shift(s) as worked, using the scheduled hours?', { n: ids.length }), t('Mark as worked')))) return;
+    setError(null);
     try {
-      must(await supabase.from('shifts').update({ status: 'worked' }).in('id', ids));
-      shifts.reload();
+      await setStatus(ids, 'worked');
+      toast(t('{n} shift(s) confirmed', { n: ids.length }), () => setStatus(ids, 'scheduled'));
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -151,6 +165,7 @@ export default function Timesheets() {
         .map((r) => ({ employee_id: r.employee!.id, date: r.date, start_time: r.start, end_time: r.end, break_minutes: r.breakMin, status: 'worked' }));
       if (inserts.length) must(await supabase.from('shifts').insert(inserts));
       setImportRows(null);
+      toast(t('{n} row(s) imported', { n: good.length }));
       shifts.reload();
     } catch (err) {
       setError(errorMessage(err));
@@ -216,7 +231,7 @@ export default function Timesheets() {
           <button className="btn" onClick={() => setModal(newShift())}>{t('Add hours')}</button>
         </div>
       </div>
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
 
       <Link to="/hr/timesheets/clock-ins" className="clock-banner mb">
         <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -224,30 +239,40 @@ export default function Timesheets() {
         </svg>
         <span className="text">
           <strong>{t('Daily clock-ins')}</strong>
-          <span>{waiting ? t('{n} day(s) still need a missing time.', { n: waiting }) : t("Upload the time clock's file and the hours are worked out for you.")}</span>
+          <span>{waiting ? t('{n} day(s) with a missing time left to finish.', { n: waiting }) : t("Upload the time clock's file and the hours are worked out for you.")}</span>
         </span>
         <span className="btn btn-primary">{waiting ? t('Continue') : t('Upload clock-ins')}</span>
       </Link>
 
-      <div className="card">
-        <div className="card-head">
-          <MonthPicker year={year} month={month} onChange={(y, m) => setYM({ year: y, month: m })} />
-          <div className="row">
-            <select value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 220 }}>
-              <option value="">{t('All employees')}</option>
-              {empList.map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
-            </select>
-            <button className="btn" onClick={confirmPast}>{t('Confirm past shifts')}</button>
-          </div>
+      <LoadError from={[employees, shifts, holidays]} />
+      <div className="row mb toolbar">
+        <MonthPicker year={year} month={month} onChange={(y, m) => setYM({ year: y, month: m })} />
+        <select aria-label={t('Employee')} value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 220 }}>
+          <option value="">{t('All employees')}</option>
+          {empList.map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
+        </select>
+      </div>
+
+      {toConfirm.length > 0 && (
+        <div className="alert warn row" role="status">
+          <span><strong>{t('{n} past shift(s) to confirm.', { n: toConfirm.length })}</strong> {t('Until then, payroll uses the planned hours.')}</span>
+          <span className="row">
+            <button className="btn btn-sm" onClick={() => { setShow('confirm'); document.getElementById('shifts')!.scrollIntoView({ behavior: 'smooth' }); }}>{t('Look through them')}</button>
+            <button className="btn btn-sm btn-primary" onClick={() => confirmShifts(toConfirm)}>{t('Confirm all as planned')}</button>
+          </span>
         </div>
+      )}
+
+      <div className="card">
+        <h2 className="mb">{t('Hours per person')}</h2>
         <div className="table-wrap">
-          <table className="table">
+          <table className="table stack-table">
             <thead>
               <tr>
                 <th>{t('Employee')}</th>
                 <th className="num">{t('Shifts')}</th>
                 <th className="num">{t('Paid hours')}</th>
-                <th className="num">{t('PH hours')}</th>
+                <th className="num">{t('Public holiday hours')}</th>
                 <th className="num">{t('Absent')}</th>
                 <th>{t('Status')}</th>
               </tr>
@@ -257,31 +282,44 @@ export default function Timesheets() {
                 const x = totals.get(e.id)!;
                 return (
                   <tr key={e.id}>
-                    <td><span className="dot" style={{ background: employeeColor(e) }} />{e.full_name}</td>
-                    <td className="num">{x.shifts}</td>
-                    <td className="num">{x.hours.toFixed(2)}</td>
-                    <td className="num">{x.ph ? x.ph.toFixed(2) : '—'}</td>
-                    <td className="num">{x.absent || '—'}</td>
-                    <td>{x.unconfirmed ? <span className="badge warn">{t('{n} unconfirmed', { n: x.unconfirmed })}</span> : <span className="badge ok">{t('Confirmed')}</span>}</td>
+                    <td className="lead">
+                      <span className="dot" style={{ background: employeeColor(e) }} />
+                      <button type="button" className="btn-link" aria-pressed={filter === e.id} title={filter ? t('Show everyone') : t('Show only this person')} onClick={() => setFilter(filter ? '' : e.id)}><strong>{e.full_name}</strong></button>
+                    </td>
+                    <td className="num wide-only" data-label={t('Shifts')}>{x.shifts}</td>
+                    <td className="num" data-label={t('Paid hours')}><strong>{x.hours.toFixed(2)}</strong></td>
+                    <td className={`num ${x.ph ? '' : 'wide-only'}`} data-label={t('Public holiday hours')}>{x.ph ? x.ph.toFixed(2) : '—'}</td>
+                    <td className={`num ${x.absent ? '' : 'wide-only'}`} data-label={t('Absent')}>{x.absent || '—'}</td>
+                    <td data-label={t('Status')}>
+                      {x.toConfirm ? <span className="badge warn">{t('{n} to confirm', { n: x.toConfirm })}</span>
+                        : x.unconfirmed ? <span className="badge">{t('{n} coming up', { n: x.unconfirmed })}</span>
+                        : <span className="badge ok">{t('Confirmed')}</span>}
+                    </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          {!totals.size && !shifts.loading && <div className="empty">{t('No hours recorded for this month yet.')}</div>}
+          {!totals.size && !shifts.loading && !shifts.error && <div className="empty">{t('No hours recorded for this month yet.')}</div>}
         </div>
       </div>
 
-      <div className="card">
-        <h2 className="mb">{t('Shifts')}</h2>
+      <div className="card" id="shifts">
+        <div className="card-head">
+          <h2>{t('Shifts')}</h2>
+          <div className="segmented" role="group" aria-label={t('Show')}>
+            {([['all', t('All'), mine], ['confirm', t('To confirm'), toConfirm], ['absent', t('Absent'), absences]] as const).map(([key, label, rows]) => (
+              <button key={key} type="button" aria-pressed={show === key} onClick={() => setShow(key)}>{label} ({rows.length})</button>
+            ))}
+          </div>
+        </div>
         {shifts.loading ? (
           <div className="loading">{t('Loading…')}</div>
         ) : (
           <div className="table-wrap">
-            <table className="table">
+            <table className="table stack-table">
               <thead>
                 <tr>
-                  <th>{t('Date')}</th>
                   <th>{t('Employee')}</th>
                   <th>{t('Scheduled')}</th>
                   <th>{t('Actual')}</th>
@@ -291,30 +329,36 @@ export default function Timesheets() {
                 </tr>
               </thead>
               <tbody>
-                {list.map((s) => (
-                  <tr key={s.id} className="clickable" onClick={() => setModal(draftFromShift(s))}>
-                    <td className="nowrap">
-                      {formatDay(s.date)} {phDates.has(s.date) && <span className="badge warn">{t('PH')}</span>}
-                    </td>
-                    <td>{byId.get(s.employee_id)?.full_name}</td>
-                    <td className="nowrap">{hhmm(s.start_time)}–{hhmm(s.end_time)}</td>
-                    <td className="nowrap">{s.actual_start ? `${hhmm(s.actual_start)}–${hhmm(s.actual_end)}` : <span className="muted">{t('as scheduled')}</span>}</td>
-                    <td className="num">{t('{n}m', { n: s.actual_break_minutes ?? s.break_minutes })}</td>
-                    <td className="num">{paidHours(s).toFixed(2)}</td>
-                    <td className="nowrap">
-                      <span className={`badge ${s.status === 'worked' ? 'ok' : s.status === 'absent' ? 'danger' : ''}`}>{t(s.status)}</span>
-                      {s.status === 'scheduled' && (
-                        <button className="btn btn-sm" style={{ marginLeft: 8 }} title={t('Mark as worked, using the scheduled hours')}
-                          onClick={(e) => { e.stopPropagation(); confirmOne(s); }}>
-                          {t('Confirm')}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
+                {shownDates.map((date) => (
+                  <Fragment key={date}>
+                    <tr className="group">
+                      <th colSpan={6} scope="rowgroup">{date === today ? `${t('Today')} · ` : ''}{formatDay(date)} {phDates.has(date) && <span className="badge warn">{t('Public holiday')}</span>}</th>
+                    </tr>
+                    {list.filter((s) => s.date === date).map((s) => (
+                      <tr key={s.id} className="clickable" onClick={() => setModal(draftFromShift(s))}>
+                        <td className="lead"><button type="button" className="btn-link" aria-label={t('Edit shift: {who}', { who: `${byId.get(s.employee_id)?.full_name ?? ''}, ${formatDay(s.date)}` })}>{byId.get(s.employee_id)?.full_name}</button></td>
+                        <td className="nowrap" data-label={t('Scheduled')}>{hhmm(s.start_time)}–{hhmm(s.end_time)}</td>
+                        <td className="nowrap" data-label={t('Actual')}>{s.actual_start ? `${hhmm(s.actual_start)}–${hhmm(s.actual_end)}` : <span className="muted">{t('as scheduled')}</span>}</td>
+                        <td className="num" data-label={t('Break')}>{t('{n} min', { n: s.actual_break_minutes ?? s.break_minutes })}</td>
+                        <td className="num" data-label={t('Hours')}><strong>{paidHours(s).toFixed(2)}</strong></td>
+                        <td className="nowrap" data-label={t('Status')}>
+                          <span className="row" style={{ flexWrap: 'nowrap' }}>
+                            <span className={`badge ${s.status === 'worked' ? 'ok' : s.status === 'absent' ? 'danger' : unconfirmed(s) ? 'warn' : ''}`}>{unconfirmed(s) ? t('To confirm') : t(STATUS[s.status])}</span>
+                            {unconfirmed(s) && (
+                              <button className="btn btn-sm" title={t('Mark as worked, using the scheduled hours')} onClick={(e) => { e.stopPropagation(); confirmShifts([s]); }}>
+                                <Icon name="check" size={14} /> {t('Confirm')}
+                              </button>
+                            )}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </Fragment>
                 ))}
               </tbody>
             </table>
-            {!list.length && <div className="empty">{t('No shifts.')}</div>}
+            {shownDates.length < dates.length && <div className="more"><button className="btn" onClick={() => setWhole(true)}>{t('Show the whole month ({n} days)', { n: dates.length })}</button></div>}
+            {!list.length && !shifts.error && <div className="empty">{show === 'confirm' ? t('Nothing to confirm.') : t('No shifts.')}</div>}
           </div>
         )}
       </div>

@@ -100,6 +100,8 @@ export interface LeaveRequest {
   created_at: string;
 }
 
+export const LEAVE_STATUS = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled' } as const;
+
 /** Approved leave as the roster needs it. Managers only get the dates, so their leave_type is null. */
 export interface Away {
   employee_id: string;

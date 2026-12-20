@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import LoadError from '../../components/LoadError';
 import MonthPicker, { currentMonth } from '../../components/MonthPicker';
 import { formatDate, formatMonth } from '../../lib/dates';
 import { fmtMoney, useLoad } from '../../lib/data';
@@ -37,9 +38,9 @@ export default function Payroll() {
       </div>
       <div className="card">
         <h2 className="mb">{t('Payroll runs')}</h2>
-        {runs.error && <div className="alert error">{runs.error}</div>}
+        <LoadError from={[runs]} />
         <div className="table-wrap">
-          <table className="table">
+          <table className="table stack-table">
             <thead>
               <tr>
                 <th>{t('Month')}</th>
@@ -53,12 +54,12 @@ export default function Payroll() {
             <tbody>
               {(runs.data ?? []).map((r) => (
                 <tr key={r.id} className="clickable" onClick={() => navigate(`/hr/payroll/${r.year}/${r.month}`)}>
-                  <td><Link to={`/hr/payroll/${r.year}/${r.month}`}>{formatMonth(r.year, r.month)}</Link></td>
-                  <td><span className={`badge ${r.status === 'finalized' ? 'ok' : 'warn'}`}>{r.status === 'finalized' ? t('Finalised') : t('Draft')}</span></td>
-                  <td className="num">{r.payslips.length}</td>
-                  <td className="num">{fmtMoney(r.payslips.reduce((a, p) => a + Number(p.net), 0))}</td>
-                  <td className="num">{fmtMoney(r.payslips.reduce((a, p) => a + Number(p.cpf_employee) + Number(p.cpf_employer), 0))}</td>
-                  <td>{formatDate(r.pay_date)}</td>
+                  <td className="lead"><Link className="btn-link" to={`/hr/payroll/${r.year}/${r.month}`} onClick={(x) => x.stopPropagation()}>{formatMonth(r.year, r.month)}</Link></td>
+                  <td data-label={t('Status')}><span className={`badge ${r.status === 'finalized' ? 'ok' : 'warn'}`}>{r.status === 'finalized' ? t('Finalised') : t('Draft')}</span></td>
+                  <td className="num" data-label={t('Payslips')}>{r.payslips.length}</td>
+                  <td className="num" data-label={t('Total net pay')}>{fmtMoney(r.payslips.reduce((a, p) => a + Number(p.net), 0))}</td>
+                  <td className="num" data-label={t('Total CPF')}>{fmtMoney(r.payslips.reduce((a, p) => a + Number(p.cpf_employee) + Number(p.cpf_employer), 0))}</td>
+                  <td data-label={t('Pay date')}>{formatDate(r.pay_date)}</td>
                 </tr>
               ))}
             </tbody>

@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import LangSwitch from '../components/LangSwitch';
+import PasswordInput from '../components/PasswordInput';
 import { useAuth } from '../lib/auth';
-import { t, tText } from '../lib/i18n';
+import { errorMessage } from '../lib/data';
+import { t } from '../lib/i18n';
 import { supabase } from '../lib/supabase';
 
 export default function ChangePassword({ forced = false }: { forced?: boolean }) {
@@ -21,7 +23,7 @@ export default function ChangePassword({ forced = false }: { forced?: boolean })
     const { error } = await supabase.auth.updateUser({ password });
     if (error) {
       setBusy(false);
-      return setError(tText(error.message));
+      return setError(errorMessage(error));
     }
     await supabase.rpc('password_changed');
     setBusy(false);
@@ -33,18 +35,18 @@ export default function ChangePassword({ forced = false }: { forced?: boolean })
 
   const form = (
     <form className="card auth-card stack" onSubmit={submit}>
-      <h2>{forced ? t('Set your own password') : t('Change password')}</h2>
+      <h1>{forced ? t('Set your own password') : t('Change password')}</h1>
       {forced && <p className="muted">{t("You're signed in with a temporary password. Please choose a new one to continue.")}</p>}
-      {error && <div className="alert error">{error}</div>}
-      {done && !forced && <div className="alert ok">{t('Password updated.')}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
+      {done && !forced && <div className="alert ok" role="status">{t('Password updated.')}</div>}
       <input type="email" autoComplete="username" value={session?.user.email ?? ''} readOnly hidden />
       <label className="field">
-        {t('New password')}
-        <input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        <span>{t('New password')} <span className="hint">{t('(at least 8 characters)')}</span></span>
+        <PasswordInput autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
       </label>
       <label className="field">
         {t('Confirm new password')}
-        <input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+        <PasswordInput autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
       </label>
       <button className="btn btn-primary" disabled={busy}>
         {busy ? t('Saving…') : t('Save password')}

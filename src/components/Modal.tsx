@@ -1,5 +1,7 @@
+import { useId, useRef, type ReactNode } from 'react';
 import { t } from '../lib/i18n';
-import { useEffect, type ReactNode } from 'react';
+import { discardQuestion, useDialog } from './dialogs';
+import Icon from './Icon';
 
 interface Props {
   title: string;
@@ -10,22 +12,22 @@ interface Props {
 }
 
 export default function Modal({ title, onClose, children, footer, wide }: Props) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const heading = useId();
+  const changed = useRef(false);
+  // Esc, × and clicking outside are easy to do by accident, so they ask first once something's been typed.
+  const close = async () => {
+    if (!changed.current || (await discardQuestion())) onClose();
+  };
+  const ref = useDialog(close);
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+    <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div ref={ref} className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={heading} tabIndex={-1}>
         <div className="modal-head">
-          <h2>{title}</h2>
-          <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label={t('Close')}>
-            ✕
-          </button>
+          <h2 id={heading}>{title}</h2>
+          <button type="button" className="btn btn-ghost btn-icon" onClick={close} aria-label={t('Close')}><Icon name="close" /></button>
         </div>
-        <div className="modal-body">{children}</div>
+        <div className="modal-body" onChange={() => { changed.current = true; }}>{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
     </div>

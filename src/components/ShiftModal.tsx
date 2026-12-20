@@ -5,6 +5,7 @@ import { errorMessage, hhmm } from '../lib/data';
 import { t } from '../lib/i18n';
 import { must, supabase } from '../lib/supabase';
 import type { Availability, Away, DayType, Shift, Staff } from '../lib/types';
+import { ask, toast } from './dialogs';
 import Modal from './Modal';
 import NumberInput from './NumberInput';
 
@@ -81,6 +82,7 @@ export default function ShiftModal({ initial, employees, canDelete = true, avail
       .sort((a, b) => rank[a.fit] - rank[b.fit] || a.e.full_name.localeCompare(b.e.full_name));
   }, [employees, availability, leave, shifts, d.date, d.start_time, d.end_time, d.id]);
 
+  const planning = !initial.id && initial.status === 'scheduled';
   const selected = candidates.find((c) => c.e.id === d.employee_id);
 
   // Repeated weeks the chosen employee said they can't (fully) work
@@ -95,6 +97,8 @@ export default function ShiftModal({ initial, employees, canDelete = true, avail
 
   async function save() {
     if (!d.employee_id) return setError(t('Choose an employee.'));
+    if (!d.date || !d.start_time || !d.end_time) return setError(t('Fill in the date, start and end.'));
+    if (Boolean(d.actual_start) !== Boolean(d.actual_end)) return setError(t('Fill in both the actual start and the actual end, or leave both empty.'));
     setBusy(true);
     setError(null);
     const row = {
@@ -117,6 +121,7 @@ export default function ShiftModal({ initial, employees, canDelete = true, avail
         const rows = [row, ...repeats.map((date) => ({ ...row, date }))];
         must(await supabase.from('shifts').insert(rows));
       }
+      toast(t('Shift saved'));
       onSaved();
     } catch (err) {
       setError(errorMessage(err));
@@ -125,9 +130,10 @@ export default function ShiftModal({ initial, employees, canDelete = true, avail
   }
 
   async function remove() {
-    if (!d.id || !confirm(t('Delete this shift?'))) return;
+    if (!d.id || !(await ask(t('Delete this shift?'), t('Delete shift'), { danger: true }))) return;
     try {
       must(await supabase.from('shifts').delete().eq('id', d.id));
+      toast(t('Shift deleted'));
       onSaved();
     } catch (err) {
       setError(errorMessage(err));
@@ -147,7 +153,7 @@ export default function ShiftModal({ initial, employees, canDelete = true, avail
         </>
       }
     >
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
       <div className="grid grid-2">
         <div className="stack">
           <label className="field">
@@ -162,7 +168,7 @@ export default function ShiftModal({ initial, employees, canDelete = true, avail
             </select>
           </label>
           {selected && (
-            <div className={`alert ${selected.fit === 'yes' ? 'ok' : selected.fit === 'unknown' ? 'info' : 'warn'}`}>
+            <div role="status" className={`alert ${selected.fit === 'yes' ? 'ok' : selected.fit === 'unknown' ? 'info' : 'warn'}`}>
               {selected.onLeave ? selected.onLeave.leave_type ? t('On approved {leave} leave this day.', { leave: selected.onLeave.leave_type }) : t('On approved leave this day.') : describe(selected.av)}
               {selected.booked && <div>{t('Already has another shift this day.')}</div>}
             </div>
@@ -197,7 +203,7 @@ export default function ShiftModal({ initial, employees, canDelete = true, avail
               </label>
             )}
             {!d.id && repeatClashes.length > 0 && (
-              <div className="alert warn span-3" style={{ marginBottom: 0 }}>
+              <div className="alert warn span-3" role="status" style={{ marginBottom: 0 }}>
                 {t("{name} isn't (fully) available on {dates}.", { name: selected?.e.full_name ?? '', dates: repeatClashes.map(formatDate).join(', ') })}
                 <label className="check mt">
                   <input type="checkbox" checked={skipClashes} onChange={(e) => setSkipClashes(e.target.checked)} /> {t("Don't add the shift on those dates")}
@@ -208,14 +214,16 @@ export default function ShiftModal({ initial, employees, canDelete = true, avail
         </div>
         <div className="stack">
           <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
-            <label className="field">
-              {t('Status')}
-              <select value={d.status} onChange={(e) => set('status', e.target.value as Shift['status'])}>
-                <option value="scheduled">{t('Scheduled')}</option>
-                <option value="worked">{t('Worked (confirmed)')}</option>
-                <option value="absent">{t('Absent / no-show')}</option>
-              </select>
-            </label>
+            {!planning && (
+              <label className="field">
+                {t('Status')}
+                <select value={d.status} onChange={(e) => set('status', e.target.value as Shift['status'])}>
+                  <option value="scheduled">{t('Scheduled')}</option>
+                  <option value="worked">{t('Worked (confirmed)')}</option>
+                  <option value="absent">{t('Absent / no-show')}</option>
+                </select>
+              </label>
+            )}
             <label className="field">
               {t('Day type')}
               <select value={d.day_type} onChange={(e) => set('day_type', e.target.value as DayType)}>
@@ -225,22 +233,26 @@ export default function ShiftModal({ initial, employees, canDelete = true, avail
                 <option value="public_holiday">{t('Public holiday')}</option>
               </select>
             </label>
-            <div className="section-title">{t('Actual hours (if different)')}</div>
-            <label className="field">
-              {t('Actual start')}
-              <input type="time" value={d.actual_start} onChange={(e) => set('actual_start', e.target.value)} />
-            </label>
-            <label className="field">
-              {t('Actual end')}
-              <input type="time" value={d.actual_end} onChange={(e) => set('actual_end', e.target.value)} />
-            </label>
-            <label className="field">
-              {t('Actual break (min)')}
-              <input type="number" min="0" step="5" value={d.actual_break_minutes} placeholder={String(d.break_minutes)} onChange={(e) => set('actual_break_minutes', e.target.value)} />
-            </label>
-            <div className="field" style={{ justifyContent: 'flex-end' }}>
-              {actualHours != null && <span className="muted">{t('= {n} paid hours', { n: Number(actualHours.toFixed(2)) })}</span>}
-            </div>
+            {!planning && (
+              <>
+                <div className="section-title">{t('Actual hours (if different)')}</div>
+                <label className="field">
+                  {t('Actual start')}
+                  <input type="time" value={d.actual_start} onChange={(e) => set('actual_start', e.target.value)} />
+                </label>
+                <label className="field">
+                  {t('Actual end')}
+                  <input type="time" value={d.actual_end} onChange={(e) => set('actual_end', e.target.value)} />
+                </label>
+                <label className="field">
+                  {t('Actual break (min)')}
+                  <input type="number" min="0" step="5" value={d.actual_break_minutes} placeholder={String(d.break_minutes)} onChange={(e) => set('actual_break_minutes', e.target.value)} />
+                </label>
+                <div className="field" style={{ justifyContent: 'flex-end' }}>
+                  {actualHours != null && <span className="muted">{t('= {n} paid hours', { n: Number(actualHours.toFixed(2)) })}</span>}
+                </div>
+              </>
+            )}
             <label className="field span-3">
               {t('Note')}
               <input value={d.note} onChange={(e) => set('note', e.target.value)} />

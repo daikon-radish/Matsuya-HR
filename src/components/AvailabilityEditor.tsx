@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
-import { formatDate, todayYMD, weekdayName } from '../lib/dates';
+import { formatDate, formatDay, todayYMD, weekdayName } from '../lib/dates';
 import { errorMessage, hhmm, useLoad } from '../lib/data';
 import { t } from '../lib/i18n';
 import { must, supabase } from '../lib/supabase';
 import type { Availability } from '../lib/types';
+import { toast, useUnsaved } from './dialogs';
+import Icon from './Icon';
+import LoadError from './LoadError';
 
 interface WeekRow {
   on: boolean;
@@ -20,7 +23,9 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
     [employeeId],
   );
   const [week, setWeek] = useState<Record<number, WeekRow>>({});
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saved, setSaved] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  useUnsaved(saved !== '' && JSON.stringify(week) !== saved);
   const [busy, setBusy] = useState(false);
   const [one, setOne] = useState({ date: todayYMD(), available: false, allDay: true, start: '09:00', end: '18:00', note: '' });
 
@@ -33,15 +38,17 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
         : { on: false, start: '09:00', end: '22:00', note: '' };
     }
     setWeek(rows);
+    if (data) setSaved(JSON.stringify(rows));
   }, [data]);
 
+  const ticked = ORDER.filter((d) => week[d]?.on);
+  const uneven = ticked.length > 1 && ticked.some((d) => week[d].start !== week[ticked[0]].start || week[d].end !== week[ticked[0]].end);
   const exceptions = (data ?? []).filter((a) => a.date && a.date >= todayYMD());
 
   async function saveWeek() {
     setBusy(true);
-    setMsg(null);
+    setProblem(null);
     try {
-      must(await supabase.from('availability').delete().eq('employee_id', employeeId).not('weekday', 'is', null));
       const rows = ORDER.filter((d) => week[d]?.on).map((d) => ({
         employee_id: employeeId,
         weekday: d,
@@ -50,17 +57,20 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
         available: true,
         note: week[d].note || null,
       }));
+      // Add the new week before removing the old one, so a lost connection can't leave them with nothing.
+      const old = (data ?? []).filter((a) => a.weekday != null).map((a) => a.id);
       if (rows.length) must(await supabase.from('availability').insert(rows));
-      setMsg({ ok: true, text: t('Weekly availability saved') });
+      if (old.length) must(await supabase.from('availability').delete().in('id', old));
+      toast(t('Weekly availability saved'));
       reload();
     } catch (err) {
-      setMsg({ ok: false, text: errorMessage(err) });
+      setProblem(errorMessage(err));
     }
     setBusy(false);
   }
 
   async function addException() {
-    setMsg(null);
+    setProblem(null);
     try {
       must(
         await supabase.from('availability').insert({
@@ -73,18 +83,23 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
         }),
       );
       setOne((o) => ({ ...o, note: '' }));
+      toast(t('{date} added', { date: formatDate(one.date) }));
       reload();
     } catch (err) {
-      setMsg({ ok: false, text: errorMessage(err) });
+      setProblem(errorMessage(err));
     }
   }
 
-  async function removeException(id: string) {
+  async function removeException(a: Availability) {
     try {
-      must(await supabase.from('availability').delete().eq('id', id));
+      must(await supabase.from('availability').delete().eq('id', a.id));
       reload();
+      toast(t('{date} removed', { date: formatDate(a.date) }), async () => {
+        must(await supabase.from('availability').insert(a));
+        reload();
+      });
     } catch (err) {
-      setMsg({ ok: false, text: errorMessage(err) });
+      setProblem(errorMessage(err));
     }
   }
 
@@ -92,16 +107,16 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
 
   return (
     <div className="stack">
-      {error && <div className="alert error">{error}</div>}
-      {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`}>{msg.text}</div>}
+      <LoadError from={[{ error, reload }]} />
+      {problem && <div className="alert error" role="alert">{problem}</div>}
       <div>
         <h2>{t('Usual weekly availability')}</h2>
-        <p className="muted small">{t("Tick the days you can work and the hours you're free. HR uses this when assigning shifts.")}</p>
+        <p className="muted">{t("Tick the days you can work and the hours you're free. HR uses this when assigning shifts.")}</p>
       </div>
       <div className="avail-grid">
         {ORDER.map((d) =>
           week[d] ? (
-            <div key={d} style={{ display: 'contents' }}>
+            <div key={d} className={`avail-row${week[d].on ? '' : ' off'}`}>
               <label className="check">
                 <input type="checkbox" checked={week[d].on} onChange={(e) => setDay(d, { on: e.target.checked })} />
                 {weekdayName(d)}
@@ -110,9 +125,9 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
                 {week[d].on ? (
                   <>
                     <input type="time" value={week[d].start} onChange={(e) => setDay(d, { start: e.target.value })} aria-label={t('{day} from', { day: weekdayName(d) })} />
-                    <span className="muted">{t('to')}</span>
+                    <span className="muted">–</span>
                     <input type="time" value={week[d].end} onChange={(e) => setDay(d, { end: e.target.value })} aria-label={t('{day} until', { day: weekdayName(d) })} />
-                    <input placeholder={t('Note (optional)')} value={week[d].note} onChange={(e) => setDay(d, { note: e.target.value })} style={{ maxWidth: 220 }} />
+                    <input className="avail-note" aria-label={t('Note (optional)')} placeholder={t('Note (optional)')} value={week[d].note} onChange={(e) => setDay(d, { note: e.target.value })} />
                   </>
                 ) : (
                   <span className="muted small">{t('Not available')}</span>
@@ -122,18 +137,19 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
           ) : null,
         )}
       </div>
-      <div>
-        <button className="btn btn-primary" onClick={saveWeek} disabled={busy}>{t('Save weekly availability')}</button>
+      <div className="row">
+        <button className="btn btn-primary" onClick={saveWeek} disabled={busy || !data}>{busy ? t('Saving…') : t('Save weekly availability')}</button>
+        {uneven && <button type="button" className="btn" onClick={() => setWeek((w) => Object.fromEntries(ORDER.map((d) => [d, w[d].on ? { ...w[d], start: w[ticked[0]].start, end: w[ticked[0]].end } : w[d]])))}>{t("Use {day}'s hours for every ticked day", { day: weekdayName(ticked[0]) })}</button>}
       </div>
 
       <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16 }}>
         <h2>{t('Specific dates')}</h2>
-        <p className="muted small">{t('For one-off changes, e.g. exams, a trip, or an extra day you can work.')}</p>
+        <p className="muted">{t('For one-off changes, e.g. exams, a trip, or an extra day you can work.')}</p>
       </div>
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <label className="field" style={{ width: 160 }}>
           {t('Date')}
-          <input type="date" value={one.date} onChange={(e) => setOne({ ...one, date: e.target.value })} />
+          <input type="date" min={todayYMD()} value={one.date} onChange={(e) => setOne({ ...one, date: e.target.value })} />
         </label>
         <label className="field" style={{ width: 160 }}>
           {t('I am')}
@@ -164,21 +180,18 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
         <button className="btn" onClick={addException}>{t('Add')}</button>
       </div>
       {exceptions.length > 0 && (
-        <table className="table">
-          <tbody>
-            {exceptions.map((a) => (
-              <tr key={a.id}>
-                <td className="nowrap">{formatDate(a.date)}</td>
-                <td>{a.available ? <span className="badge ok">{t('Available')}</span> : <span className="badge danger">{t('Not available')}</span>}</td>
-                <td>{a.start_time ? `${hhmm(a.start_time)}–${hhmm(a.end_time)}` : t('All day')}</td>
-                <td className="muted">{a.note}</td>
-                <td className="right">
-                  <button className="btn btn-ghost btn-sm" onClick={() => removeException(a.id)}>{t('Remove')}</button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ul className="people">
+          {exceptions.map((a) => (
+            <li key={a.id}>
+              <span>
+                <strong>{formatDay(a.date!)}</strong>{' '}
+                {a.available ? <span className="badge ok">{t('Available')}</span> : <span className="badge danger">{t('Not available')}</span>}
+                <span className="block muted small">{a.start_time ? `${hhmm(a.start_time)}–${hhmm(a.end_time)}` : t('All day')}{a.note && ` · ${a.note}`}</span>
+              </span>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label={t('Remove {name}', { name: formatDay(a.date!) })} onClick={() => removeException(a)}><Icon name="trash" /></button>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );

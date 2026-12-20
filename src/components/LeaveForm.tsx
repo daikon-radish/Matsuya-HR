@@ -6,6 +6,7 @@ import { countLeaveDays, hasThreeMonthsService } from '../lib/payroll/leave';
 import { t, tText } from '../lib/i18n';
 import { must, supabase } from '../lib/supabase';
 import type { Employee, Holiday, LeaveType } from '../lib/types';
+import { toast, toastError } from './dialogs';
 import Modal from './Modal';
 
 interface Props {
@@ -67,6 +68,7 @@ export default function LeaveForm({ employees, fixedEmployeeId, types, holidays,
           status: asHR && approveNow ? 'approved' : 'pending',
         }),
       );
+      toast(asHR ? t('Leave recorded') : t('Request sent to HR'));
       onSaved();
     } catch (err) {
       setError(errorMessage(err));
@@ -85,7 +87,7 @@ export default function LeaveForm({ employees, fixedEmployeeId, types, holidays,
         </>
       }
     >
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
       <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
         {!fixedEmployeeId && (
           <label className="field span-3">
@@ -117,13 +119,13 @@ export default function LeaveForm({ employees, fixedEmployeeId, types, holidays,
         )}
         <div className="span-3">
           {emp && (
-            <div className="alert info" style={{ marginBottom: 0 }}>
+            <div className="alert info" role="status" style={{ marginBottom: 0 }}>
               {days === 1 ? t('1 working day') : t('{n} working days', { n: days })}
               {balance?.remaining != null && <> · {t('{n} {leave} left this year', { n: balance.remaining, leave: tText(balance.name).toLowerCase() })}{balance.remaining - days < 0 && <strong> {t('(not enough)')}</strong>}</>}
             </div>
           )}
           {tooNewForAL && (
-            <div className="alert warn" style={{ marginTop: 8, marginBottom: 0 }}>
+            <div className="alert warn" role="status" style={{ marginTop: 8, marginBottom: 0 }}>
               {t("{name} joined on {joined}. Under the Employment Act, annual leave can be taken from {from} (after 3 months' service).", { name: emp.full_name, joined: formatDate(emp.start_date), from: formatDate(addMonths(emp.start_date, 3)) })}
             </div>
           )}
@@ -153,7 +155,7 @@ export async function openAttachment(path: string) {
   const { data, error } = await supabase.storage.from('leave-attachments').createSignedUrl(path, 120);
   if (error) {
     win?.close();
-    return alert(error.message);
+    return toastError(error);
   }
   if (win) win.location.href = data.signedUrl;
   else window.location.href = data.signedUrl;

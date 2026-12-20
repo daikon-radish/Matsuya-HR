@@ -82,7 +82,8 @@ On each draft payslip HR can override OT hours or unpaid days, switch calculated
 src/
   lib/payroll/     CPF, SHG, leave and payslip calculations (pure functions + tests)
   lib/             Supabase client, auth, dates, Excel helpers, availability logic
-  components/      Shift editor, leave form, payslip document, availability editor
+  components/      Shift editor, weekly roster, leave form, payslip document, availability editor
+                   dialogs.tsx: ask(), toast() with Undo, and the unsaved-changes warning used on every page
   pages/hr/        HR screens
   pages/me/        Employee screens
 supabase/

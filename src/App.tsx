@@ -1,6 +1,7 @@
 import { t } from './lib/i18n';
 import type { ReactNode } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { DialogHost } from './components/dialogs';
 import Layout from './components/Layout';
 import { AuthProvider, useAuth } from './lib/auth';
 import { isConfigured } from './lib/supabase';
@@ -70,7 +71,7 @@ function Home() {
   if (employee) return <Navigate to="/me" replace />;
   return (
     <div className="card">
-      <h2>{t('No employee record')}</h2>
+      <h1>{t('No employee record')}</h1>
       <p className="muted mt">{t("Your login isn't linked to an employee record yet. Please ask HR to link it.")}</p>
     </div>
   );
@@ -80,6 +81,7 @@ export default function App() {
   if (!isConfigured) return <NotConfigured />;
   return (
     <AuthProvider>
+      <DialogHost />
       <HashRouter>
         <Gate>
           <Routes>

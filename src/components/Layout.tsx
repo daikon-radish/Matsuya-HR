@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
 import { t, tText } from '../lib/i18n';
@@ -12,7 +12,32 @@ export default function Layout() {
   const [pendingLeave, setPendingLeave] = useState(0);
   const location = useLocation();
 
-  useEffect(() => setOpen(false), [location.pathname]);
+  const main = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    setOpen(false);
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
+
+  // The browser tab and history show which page this is.
+  useEffect(() => {
+    const el = main.current!;
+    const name = () => {
+      const h = el.querySelector('h1')?.textContent?.trim();
+      document.title = h ? `${h} · Matsuya HR` : 'Matsuya HR';
+    };
+    name();
+    const watch = new MutationObserver(name);
+    watch.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => watch.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
 
   useEffect(() => {
     if (!isHR) return;
@@ -25,11 +50,12 @@ export default function Layout() {
 
   return (
     <div className="shell">
+      <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); main.current!.focus(); }}>{t('Skip to the page')}</a>
       <div className="mobile-bar">
         <div className="brand" style={{ padding: 0 }}>
           <span className="brand-mark">M</span> Matsuya HR
         </div>
-        <button className="btn btn-sm" style={{ background: 'transparent', color: '#fff' }} onClick={() => setOpen(true)}>
+        <button className="btn btn-sm" style={{ background: 'transparent', color: '#fff' }} aria-expanded={open} onClick={() => setOpen(true)}>
           {t('Menu')}
         </button>
       </div>
@@ -44,7 +70,7 @@ export default function Layout() {
             </button>
           )}
         </div>
-        <nav className="nav">
+        <nav className="nav" aria-label={t('Menu')}>
           {isHR && (
             <>
               <div className="nav-section">{t('HR')}</div>
@@ -52,7 +78,7 @@ export default function Layout() {
               <NavLink to="/hr/roster">{t('Roster')}</NavLink>
               <NavLink to="/hr/timesheets">{t('Timesheets')}</NavLink>
               <NavLink to="/hr/leave">
-                {t('Leave')} {pendingLeave > 0 && <span className="count">{pendingLeave}</span>}
+                {t('Leave')} {pendingLeave > 0 && <span className="count" aria-label={t('{n} pending', { n: pendingLeave })}>{pendingLeave}</span>}
               </NavLink>
               <NavLink to="/hr/payroll">{t('Payroll')}</NavLink>
               <NavLink to="/hr/employees">{t('Employees')}</NavLink>
@@ -89,7 +115,7 @@ export default function Layout() {
           </button>
         </div>
       </aside>
-      <main className="main">
+      <main className="main" id="main" ref={main} tabIndex={-1}>
         <Outlet />
       </main>
     </div>

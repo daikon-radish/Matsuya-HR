@@ -1,4 +1,4 @@
-import { tText } from './i18n';
+import { t, tText } from './i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { must, supabase } from './supabase';
 import {
@@ -87,5 +87,8 @@ export function employeeColor(e: Pick<Employee, 'id' | 'color'>): string {
 }
 
 export function errorMessage(e: unknown): string {
-  return tText(e instanceof Error ? e.message : String(e));
+  const text = String((e as { message?: string } | null)?.message ?? e);
+  // What browsers say when the connection drops
+  if (/failed to fetch|networkerror|load failed|fetch failed/i.test(text)) return t('No connection. Check your internet and try again.');
+  return tText(text);
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { dayMinutes, isEdited, type ClockDay, type DaySummary } from '../lib/clock';
 import { t } from '../lib/i18n';
+import Icon from './Icon';
 
 type Punch = DaySummary['punches'][number];
 
@@ -40,21 +41,21 @@ export default function PunchRows({ label, day, summary: s, onAdd, onChange, onR
         const last = i === pairs.length - 1 && !adding;
         return (
           <tr key={i} className={`pair-row${end ? '' : ' gap'}${last ? ' last' : ''}`}>
-            <td colSpan={2}>{!end && <span className="hint">{t("Type the missing time, even if it's an earlier one")}</span>}</td>
-            <td>{time(start)}</td>
-            <td>{end ? time(end) : <TimeBox key={s.punches.length} label={t('Missing time for {who}', { who: label })} onDone={(v) => v && onAdd(v)} />}</td>
-            <td className="num">{!s.missing && before && t('{n} min', { n: dayMinutes(start.time) - dayMinutes(before.time) })}</td>
-            <td className="num">{!s.missing && end && ((dayMinutes(end.time) - dayMinutes(start.time)) / 60).toFixed(2)}</td>
-            <td>{last && actions}</td>
+            <td colSpan={2} className="tip">{!end && <span className="hint">{t("Type the missing time, even if it's an earlier one")}</span>}</td>
+            <td data-label={t('Start')}>{time(start)}</td>
+            <td data-label={t('End')}>{end ? time(end) : <TimeBox key={s.punches.length} label={t('Missing time for {who}', { who: label })} onDone={(v) => v && onAdd(v)} />}</td>
+            <td className="num wide-only">{!s.missing && before && t('{n} min', { n: dayMinutes(start.time) - dayMinutes(before.time) })}</td>
+            <td className="num wide-only">{!s.missing && end && ((dayMinutes(end.time) - dayMinutes(start.time)) / 60).toFixed(2)}</td>
+            <td className="acts">{last && actions}</td>
           </tr>
         );
       })}
       {(adding || !pairs.length) && (
         <tr className="pair-row last">
-          <td colSpan={2} />
-          <td>{adding && <TimeBox label={t('New punch for {who}', { who: label })} autoFocus onDone={(v) => { setAdding(false); if (v) onAdd(v); }} />}</td>
-          <td colSpan={3} />
-          <td>{actions}</td>
+          <td colSpan={2} className="tip" />
+          <td data-label={t('New punch')}>{adding && <TimeBox label={t('New punch for {who}', { who: label })} autoFocus onDone={(v) => { setAdding(false); if (v) onAdd(v); }} />}</td>
+          <td colSpan={3} className="wide-only" />
+          <td className="acts">{actions}</td>
         </tr>
       )}
     </>
@@ -68,7 +69,7 @@ function Time({ punch, label, onChange, onRemove }: { punch: Punch; label: strin
   return (
     <span className={`punch${punch.added ? ' added' : ''}`}>
       <button type="button" className="time" title={punch.added ? t('Typed in. Click to change') : t('From the time clock. Click to change')} aria-label={t('{time}, change for {who}', { time: punch.time, who: label })} onClick={() => setEditing(true)}>{punch.time}</button>
-      <button type="button" className="remove" title={t('Take this punch out')} aria-label={t('Take out {time} for {who}', { time: punch.time, who: label })} onClick={onRemove}>×</button>
+      <button type="button" className="remove" title={t('Take this punch out')} aria-label={t('Take out {time} for {who}', { time: punch.time, who: label })} onClick={onRemove}><Icon name="close" size={12} /></button>
     </span>
   );
 }

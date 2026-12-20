@@ -46,11 +46,11 @@ export default function EmployeeImport({ file, result, onClose, onAdded }: Props
         </>
       }
     >
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
       <p className="muted small" style={{ marginTop: 0 }}>{file}</p>
-      {!result.rows.length && <div className="alert info">{t('There is nobody new in this file. Add new people in the empty rows at the bottom, save it, then import it again.')}</div>}
-      {bad.length > 0 && <div className="alert error">{t("{n} row(s) can't be added yet. Fix them in Excel and import the file again: anyone already added is skipped.", { n: bad.length })}</div>}
-      {good.some((r) => r.missing.length) && <div className="alert warn">{t('Some details needed for correct CPF are missing. You can still add these people and fill the details in later, before running payroll.')}</div>}
+      {!result.rows.length && <div className="alert info" role="status">{t('There is nobody new in this file. Add new people in the empty rows at the bottom, save it, then import it again.')}</div>}
+      {bad.length > 0 && <div className="alert error" role="alert">{t("{n} row(s) can't be added yet. Fix them in Excel and import the file again: anyone already added is skipped.", { n: bad.length })}</div>}
+      {good.some((r) => r.missing.length) && <div className="alert warn" role="status">{t('Some details needed for correct CPF are missing. You can still add these people and fill the details in later, before running payroll.')}</div>}
       {result.rows.length > 0 && (
         <div className="table-wrap">
           <table className="table">
@@ -77,8 +77,8 @@ export default function EmployeeImport({ file, result, onClose, onAdded }: Props
         </div>
       )}
       {result.already.length > 0 && <p className="muted small mt">{t('{n} already in the app, left as they are.', { n: result.already.length })}</p>}
-      {result.changed.length > 0 && <div className="alert info">{t("These people's rows are different from the app. Importing only adds new people, so change them in the app instead: {names}", { names: result.changed.join(', ') })}</div>}
-      {result.unused.length > 0 && <div className="alert warn">{t("These columns aren't used, because the app doesn't know them: {names}", { names: result.unused.join(', ') })}</div>}
+      {result.changed.length > 0 && <div className="alert info" role="status">{t("These people's rows are different from the app. Importing only adds new people, so change them in the app instead: {names}", { names: result.changed.join(', ') })}</div>}
+      {result.unused.length > 0 && <div className="alert warn" role="status">{t("These columns aren't used, because the app doesn't know them: {names}", { names: result.unused.join(', ') })}</div>}
     </Modal>
   );
 }

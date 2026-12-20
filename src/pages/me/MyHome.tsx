@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import LoadError from '../../components/LoadError';
 import { addDays, formatDay, formatMonth, todayYMD } from '../../lib/dates';
 import { fmtMoney, hhmm, loadLeaveTypes, useLoad } from '../../lib/data';
 import { useAuth } from '../../lib/auth';
@@ -44,13 +45,14 @@ export default function MyHome() {
           <Link className="btn btn-primary" to="/me/leave">{t('Apply for leave')}</Link>
         </div>
       </div>
-      {data.error && <div className="alert error">{data.error}</div>}
+      <LoadError from={[data, types]} />
 
+      {!data.data ? !data.error && <div className="loading">{t('Loading…')}</div> :
       <div className="grid grid-2">
         <div className="card">
           <div className="card-head">
             <h2>{t('Upcoming shifts')}</h2>
-            <Link to="/me/shifts" className="small">{t('See all')}</Link>
+            <Link to="/me/shifts">{t('See all')}</Link>
           </div>
           {(data.data?.shifts ?? []).length === 0 ? (
             <div className="muted">{t('No shifts in the next two weeks.')}</div>
@@ -85,7 +87,7 @@ export default function MyHome() {
           <div className="card">
             <div className="card-head">
               <h2>{t('Latest payslip')}</h2>
-              <Link to="/me/payslips" className="small">{t('All payslips')}</Link>
+              <Link to="/me/payslips">{t('All payslips')}</Link>
             </div>
             {data.data?.slip ? (
               <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -97,7 +99,7 @@ export default function MyHome() {
             )}
           </div>
         </div>
-      </div>
+      </div>}
     </>
   );
 }

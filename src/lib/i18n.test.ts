@@ -33,7 +33,9 @@ describe('Japanese', () => {
     expect([j.formatDate('2026-11-04'), j.formatDay('2026-11-04'), j.formatDayShort('2026-11-04'), j.formatMonth(2026, 11)]).toEqual(['2026年11月4日', '2026年11月4日（水）', '11月4日（水）', '2026年11月']);
     expect(j.tText('Company picnic')).toBe('Company picnic');
     const e = await load('en');
-    expect(e.t('Add {n} day(s) to timesheets', { n: 3 })).toBe('Add 3 day(s) to timesheets');
+    expect(e.t('Add {n} day(s) to timesheets', { n: 3 })).toBe('Add 3 days to timesheets');
+    expect(e.t('Add {n} day(s) to timesheets', { n: 1 })).toBe('Add 1 day to timesheets');
+    expect(e.t('Mark {n} past shift(s) as worked, using the scheduled hours?', { n: 12 })).toBe('Mark 12 past shifts as worked, using the scheduled hours?');
     expect([e.formatDate('2026-11-04'), e.formatDay('2026-11-04'), e.formatDayShort('2026-11-04'), e.formatMonth(2026, 11)]).toEqual(['4 Nov 2026', 'Wed 4 Nov 2026', 'Wed 4 Nov', 'November 2026']);
   });
 

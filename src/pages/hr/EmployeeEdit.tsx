@@ -1,6 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import AvailabilityEditor from '../../components/AvailabilityEditor';
+import { ask, toast, useUnsaved } from '../../components/dialogs';
+import Icon from '../../components/Icon';
+import LoadError from '../../components/LoadError';
 import NumberInput from '../../components/NumberInput';
 import { todayYMD, weekdayName } from '../../lib/dates';
 import { useAuth } from '../../lib/auth';
@@ -66,32 +69,34 @@ function EmployeeEdit() {
   const [draft, setDraft] = useState<Draft>(BLANK);
   const [userId, setUserId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [original, setOriginal] = useState<Draft>(BLANK);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(!isNew);
   const [tab, setTab] = useState<'details' | 'login' | 'leave' | 'availability'>('details');
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (isNew) return;
-    supabase
-      .from('employees')
-      .select('*')
-      .eq('id', id!)
-      .single()
-      .then(({ data, error }) => {
-        if (error) setError(tText(error.message));
-        else {
-          const { id: _id, user_id, ...rest } = data as Employee;
-          setDraft(rest);
-          setUserId(user_id);
-        }
-        setLoading(false);
-      });
+    setLoading(true);
+    const { data, error } = await supabase.from('employees').select('*').eq('id', id!).single();
+    setLoadError(error ? errorMessage(error) : null);
+    if (data) {
+      const { id: _id, user_id, ...rest } = data as Employee;
+      setDraft(rest);
+      setOriginal(rest);
+      setUserId(user_id);
+    }
+    setLoading(false);
   }, [id, isNew]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const dirty = JSON.stringify(draft) !== JSON.stringify(original);
+  useUnsaved(dirty && !busy);
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }));
-    setSaved(false);
   };
   const num = (v: string) => (v === '' ? null : Number(v));
   const str = (v: string) => (v.trim() === '' ? null : v);
@@ -113,10 +118,12 @@ function EmployeeEdit() {
     try {
       if (isNew) {
         const created = must(await supabase.from('employees').insert(payload).select('id').single()) as { id: string };
+        toast(t('{name} added. Next, create their login so they can see their shifts.', { name: draft.full_name }));
         navigate(`/hr/employees/${created.id}`, { replace: true });
       } else {
         must(await supabase.from('employees').update(payload).eq('id', id!));
-        setSaved(true);
+        setOriginal(draft);
+        toast(t('Changes saved'));
       }
     } catch (err) {
       setError(friendlyError(err));
@@ -127,7 +134,7 @@ function EmployeeEdit() {
   }
 
   async function remove() {
-    if (!confirm(t('Delete {name} and ALL their shifts, leave and payslips? For staff who have left, set an end date and untick "Active" instead.', { name: draft.full_name }))) return;
+    if (!(await ask(`${t('Delete {name}?', { name: original.full_name })}\n${t('All their shifts, leave and payslips are deleted too, and this can\'t be undone.')}\n${t('If they have left, set their last day and untick "Active" instead: their records stay.')}`, t('Delete employee'), { danger: true }))) return;
     try {
       if (userId) await callAdminUsers({ action: 'delete', user_id: userId });
       must(await supabase.from('employees').delete().eq('id', id!));
@@ -138,6 +145,8 @@ function EmployeeEdit() {
   }
 
   if (loading) return <div className="loading">{t('Loading…')}</div>;
+  // Never show an empty form for someone who exists: saving it would wipe their details.
+  if (loadError) return <><h1 className="mb">{t('Employees')}</h1><LoadError from={[{ error: loadError, reload: load }]} /></>;
   const isFT = draft.employment_type === 'FT';
   const otHint =
     isFT && (draft.monthly_basic ?? 0) > 2600
@@ -149,31 +158,26 @@ function EmployeeEdit() {
       <div className="page-head">
         <div>
           <Link to="/hr/employees" className="small">← {t('Employees')}</Link>
-          <h1 style={{ marginTop: 4 }}>{isNew ? t('New employee') : draft.full_name}</h1>
+          <h1 style={{ marginTop: 4 }}>{isNew ? t('New employee') : original.full_name}</h1>
         </div>
-        {!isNew && (
-          <button className="btn btn-danger" onClick={remove}>
-            {t('Delete employee')}
-          </button>
-        )}
       </div>
 
       {!isNew && (
         <div className="tabs">
           {(['details', 'login', 'leave', 'availability'] as const).map((x) => (
-            <button key={x} className={tab === x ? 'active' : ''} onClick={() => setTab(x)}>
+            <button key={x} type="button" aria-current={tab === x || undefined} className={tab === x ? 'active' : ''} onClick={() => setTab(x)}>
               {{ details: t('Details'), login: t('Login'), leave: t('Leave entitlement'), availability: t('Availability') }[x]}
             </button>
           ))}
         </div>
       )}
 
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
 
       {tab === 'details' && (
         <form className="card" onSubmit={save}>
           <div className="form-grid">
-            <div className="section-title" style={{ borderTop: 0, marginTop: 0, paddingTop: 0 }}>{t('Personal')}</div>
+            <h2 className="section-title first">{t('Personal')}</h2>
             <label className="field span-2">
               {t('Full name *')}
               <input required value={draft.full_name} onChange={(e) => set('full_name', e.target.value)} />
@@ -188,11 +192,11 @@ function EmployeeEdit() {
             </label>
             <label className="field">
               {t('Phone')}
-              <input value={draft.phone ?? ''} onChange={(e) => set('phone', e.target.value)} />
+              <input type="tel" value={draft.phone ?? ''} onChange={(e) => set('phone', e.target.value)} />
             </label>
             <label className="field">
               {t('Date of birth')} <span className="hint">{t('(sets CPF age band)')}</span>
-              <input type="date" value={draft.dob ?? ''} onChange={(e) => set('dob', e.target.value || null)} />
+              <input type="date" max={todayYMD()} value={draft.dob ?? ''} onChange={(e) => set('dob', e.target.value || null)} />
             </label>
             <label className="field">
               {t('NRIC/FIN (last 4 only)')}
@@ -203,7 +207,7 @@ function EmployeeEdit() {
               <input type="color" value={draft.color ?? (isNew ? '#2563eb' : employeeColor({ id: id!, color: null }))} onChange={(e) => set('color', e.target.value)} />
             </label>
 
-            <div className="section-title">{t('Job')}</div>
+            <h2 className="section-title">{t('Job')}</h2>
             <label className="field">
               {t('Job title')}
               <input value={draft.job_title ?? ''} onChange={(e) => set('job_title', e.target.value)} />
@@ -218,13 +222,13 @@ function EmployeeEdit() {
             </label>
             <label className="field">
               {t('Last day')} <span className="hint">{t('(if leaving)')}</span>
-              <input type="date" value={draft.end_date ?? ''} onChange={(e) => set('end_date', e.target.value || null)} />
+              <input type="date" min={draft.start_date} value={draft.end_date ?? ''} onChange={(e) => set('end_date', e.target.value || null)} />
             </label>
             <label className="check" style={{ alignSelf: 'end', paddingBottom: 8 }}>
               <input type="checkbox" checked={draft.active} onChange={(e) => set('active', e.target.checked)} /> {t('Active (included in roster and payroll)')}
             </label>
 
-            <div className="section-title">{t('Pay')}</div>
+            <h2 className="section-title">{t('Pay')}</h2>
             <label className="field">
               {t('Employment type')}
               <select
@@ -237,14 +241,14 @@ function EmployeeEdit() {
             </label>
             {isFT ? (
               <label className="field">
-                {t('Monthly basic salary ($)')}
-                <input type="number" min="0" step="0.01" value={draft.monthly_basic ?? ''} onChange={(e) => set('monthly_basic', num(e.target.value))} />
+                {t('Monthly basic salary ($) *')}
+                <input type="number" inputMode="decimal" required min="1" step="0.01" value={draft.monthly_basic ?? ''} onChange={(e) => set('monthly_basic', num(e.target.value))} />
               </label>
             ) : (
               <>
                 <label className="field">
-                  {t('Hourly rate, weekdays ($)')}
-                  <input type="number" min="0" step="0.01" value={draft.hourly_rate ?? ''} onChange={(e) => set('hourly_rate', num(e.target.value))} />
+                  {t('Hourly rate, weekdays ($) *')}
+                  <input type="number" inputMode="decimal" required min="1" step="0.01" value={draft.hourly_rate ?? ''} onChange={(e) => set('hourly_rate', num(e.target.value))} />
                 </label>
                 <label className="field">
                   {t('Hourly rate, Sat & Sun ($)')}
@@ -289,7 +293,7 @@ function EmployeeEdit() {
               <div className="muted small">{otHint}</div>
             </div>
 
-            <div className="section-title">{t('CPF')}</div>
+            <h2 className="section-title">{t('CPF')}</h2>
             <label className="field">
               {t('Residency')}
               <select value={draft.residency} onChange={(e) => set('residency', e.target.value as Draft['residency'])}>
@@ -323,11 +327,20 @@ function EmployeeEdit() {
               </select>
             </label>
           </div>
-          <div className="row mt">
-            <button className="btn btn-primary" disabled={busy}>{busy ? t('Saving…') : isNew ? t('Create employee') : t('Save changes')}</button>
-            {saved && <span className="badge ok">{t('Saved')}</span>}
+          <div className={dirty || isNew ? 'action-bar' : 'row mt'}>
+            {(dirty || isNew) && <span className="muted">{isNew ? t('* must be filled in') : t("You've made changes that aren't saved yet.")}</span>}
+            <span className="row">
+              {dirty && !isNew && <button type="button" className="btn" onClick={() => setDraft(original)}>{t('Undo changes')}</button>}
+              <button className="btn btn-primary" disabled={busy || (!dirty && !isNew)}>{busy ? t('Saving…') : isNew ? t('Create employee') : t('Save changes')}</button>
+            </span>
           </div>
         </form>
+      )}
+      {tab === 'details' && !isNew && (
+        <div className="danger-zone">
+          <span className="muted">{t('Only for someone added by mistake. For people who leave, set a last day.')}</span>
+          <button type="button" className="btn btn-danger" onClick={remove}><Icon name="trash" /> {t('Delete employee')}</button>
+        </div>
       )}
 
       {tab === 'login' && !isNew && (
@@ -382,7 +395,7 @@ function LoginCard({ employeeId, email: initialEmail, userId, onChange }: { empl
   // Unlinking keeps the login (e.g. HR's own) but detaches it from this employee record.
   const unlink = () =>
     run(async () => {
-      if (!confirm(t('Detach this login from the employee record? The login itself is kept.'))) return;
+      if (!(await ask(t('Detach this login from the employee record? The login itself is kept.'), t('Detach')))) return;
       must(await supabase.from('employees').update({ user_id: null }).eq('id', employeeId));
       onChange(null);
       if (isMe) await auth.refresh();
@@ -415,7 +428,7 @@ function LoginCard({ employeeId, email: initialEmail, userId, onChange }: { empl
 
   const removeLogin = () =>
     run(async () => {
-      if (!confirm(t('Remove this login? Their records stay; they just can no longer sign in.'))) return;
+      if (!(await ask(t('Remove this login? Their records stay; they just can no longer sign in.'), t('Remove login'), { danger: true }))) return;
       await callAdminUsers({ action: 'delete', user_id: userId! });
       onChange(null);
       setShown(null);
@@ -423,16 +436,17 @@ function LoginCard({ employeeId, email: initialEmail, userId, onChange }: { empl
 
   const setRole = (role: Role) =>
     run(async () => {
-      if (role === 'hr' && !confirm(t("Give HR access? They will see everyone's pay and personal details, and can run payroll."))) return;
+      if (role === 'hr' && !(await ask(t("Give HR access? They will see everyone's pay and personal details, and can run payroll."), t('Give HR access')))) return;
       must(await supabase.from('profiles').update({ role }).eq('id', userId!));
       setProfile((p) => (p ? { ...p, role } : p));
+      toast(t('Access changed'));
     });
 
   return (
     <div className="card stack" style={{ maxWidth: 560 }}>
-      {error && <div className="alert error">{error}</div>}
+      {error && <div className="alert error" role="alert">{error}</div>}
       {shown && (
-        <div className="alert ok">
+        <div className="alert ok" role="status">
           {shown}
           <div className="small">{t("They'll be asked to choose their own password the first time they sign in.")}</div>
         </div>
@@ -484,7 +498,7 @@ function LoginCard({ employeeId, email: initialEmail, userId, onChange }: { empl
             <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
               <p className="muted small">{t('Or link a login that already exists (e.g. your own HR login, so you get payslips too):')}</p>
               <div className="row" style={{ flexWrap: 'nowrap' }}>
-                <select value={linkTo} onChange={(e) => setLinkTo(e.target.value)}>
+                <select aria-label={t('Choose a login…')} value={linkTo} onChange={(e) => setLinkTo(e.target.value)}>
                   <option value="">{t('Choose a login…')}</option>
                   {unlinked.map((p) => <option key={p.id} value={p.id}>{p.email}{p.role === 'employee' ? '' : ` (${tText(ROLE_LABELS[p.role])})`}</option>)}
                 </select>
@@ -527,7 +541,7 @@ function EntitlementCard({ employee }: { employee: Employee }) {
           );
         }
       }
-      setMsg('Saved');
+      toast(t('Leave entitlement saved'));
       rows.reload();
     } catch (err) {
       setMsg(errorMessage(err));
@@ -538,7 +552,7 @@ function EntitlementCard({ employee }: { employee: Employee }) {
     <div className="card" style={{ maxWidth: 640 }}>
       <div className="card-head">
         <h2>{t('Leave entitlement')}</h2>
-        <select value={year} onChange={(e) => setYear(Number(e.target.value))} style={{ width: 110 }}>
+        <select aria-label={t('Year')} value={year} onChange={(e) => setYear(Number(e.target.value))} style={{ width: 110 }}>
           {[year - 1, year, year + 1].map((y) => <option key={y}>{y}</option>)}
         </select>
       </div>
@@ -555,7 +569,7 @@ function EntitlementCard({ employee }: { employee: Employee }) {
               <td>{tText(x.name)}</td>
               <td className="num">{defaultEntitlement(employee, x, year) ?? '—'}</td>
               <td>
-                <input type="number" min="0" step="0.5" placeholder={t('default')} value={values[x.code] ?? ''}
+                <input type="number" min="0" step="0.5" aria-label={tText(x.name)} placeholder={t('default')} value={values[x.code] ?? ''}
                   onChange={(e) => setValues((v) => ({ ...v, [x.code]: e.target.value }))} />
               </td>
             </tr>
@@ -564,7 +578,7 @@ function EntitlementCard({ employee }: { employee: Employee }) {
       </table>
       <div className="row mt">
         <button className="btn btn-primary" onClick={save}>{t('Save entitlement')}</button>
-        {msg && <span className={`badge ${msg === 'Saved' ? 'ok' : 'danger'}`}>{tText(msg)}</span>}
+        {msg && <span className="badge danger" role="alert">{msg}</span>}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import { formatMonth } from '../lib/dates';
 import { t } from '../lib/i18n';
+import Icon from './Icon';
 
 interface Props {
   year: number;
@@ -14,9 +15,9 @@ export default function MonthPicker({ year, month, onChange }: Props) {
   };
   return (
     <div className="row" style={{ flexWrap: 'nowrap' }}>
-      <button className="btn btn-sm" onClick={() => shift(-1)} aria-label={t('Previous month')}>‹</button>
-      <strong style={{ minWidth: 130, textAlign: 'center' }}>{formatMonth(year, month)}</strong>
-      <button className="btn btn-sm" onClick={() => shift(1)} aria-label={t('Next month')}>›</button>
+      <button type="button" className="btn btn-icon" onClick={() => shift(-1)} aria-label={t('Previous month')}><Icon name="left" /></button>
+      <strong style={{ minWidth: 140, textAlign: 'center', fontSize: 'var(--fs-h3)' }} aria-live="polite">{formatMonth(year, month)}</strong>
+      <button type="button" className="btn btn-icon" onClick={() => shift(1)} aria-label={t('Next month')}><Icon name="chevron" /></button>
     </div>
   );
 }

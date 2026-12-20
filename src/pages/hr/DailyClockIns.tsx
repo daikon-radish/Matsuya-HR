@@ -1,5 +1,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ask, toast } from '../../components/dialogs';
+import Icon from '../../components/Icon';
+import LoadError from '../../components/LoadError';
 import PunchRows from '../../components/PunchRows';
 import { useAuth } from '../../lib/auth';
 import { addPunch, buildDays, CLOCK_NOTE, dayMinutes, isClockExport, isEdited, mergeUpload, nameKey, needsWork, parseMachineRows, removePunch, summarise, type ClockDay } from '../../lib/clock';
@@ -122,14 +125,15 @@ export default function DailyClockIns() {
     setMap(next);
     try {
       must(await supabase.from('settings').upsert({ key: 'clock_ids', value: next }));
+      if (value) toast(t('Saved. This name will be matched next time too.'));
     } catch (err) {
       setError(errorMessage(err));
     }
   }
 
-  function startOver() {
+  async function startOver() {
     const lost = rows.filter((r) => isEdited(r.d) && !r.saved).length;
-    if (!confirm(lost ? t("Clear this page? {n} day(s) you fixed haven't been added to timesheets yet and will be lost.", { n: lost }) : t('Clear this page? Hours already in timesheets stay there.'))) return;
+    if (!(await ask(lost ? t("Clear this page? {n} day(s) you fixed haven't been added to timesheets yet and will be lost.", { n: lost }) : t('Clear this page? Hours already in timesheets stay there.'), t('Clear this page'), { danger: lost > 0 }))) return;
     clearDraft(userId);
     setDays(null);
     setFile('');
@@ -176,18 +180,26 @@ export default function DailyClockIns() {
   const unmatched = [...new Map(rows.filter((r) => !r.emp).map((r) => [r.d.clockId, r.d.name])).entries()];
   // Finished days from earlier uploads are kept out of the way.
   const current = rows.filter((r) => r.emp !== IGNORE && !(r.d.earlier && (r.saved || !r.s.punches.length)));
+  // Days that came in with a problem go first, and stay there once fixed so nothing jumps while you type.
+  const hadProblem = (d: ClockDay) => Boolean(summarise({ ...d, added: [], removed: [], checked: false }).issue);
   // Flagged days stay listed once checked, so a row doesn't vanish while you're still fixing it.
   const shown = current.filter((r) => !onlyToCheck || r.s.issue || isEdited(r.d));
+  const groups = [
+    { title: t('Check these first'), rows: shown.filter((r) => hadProblem(r.d)) },
+    { title: t('Nothing missing'), rows: shown.filter((r) => !hadProblem(r.d)) },
+  ].filter((g) => g.rows.length);
   const toCheck = current.filter((r) => needsWork(r.s)).length;
   const applicable = rows.filter((r) => r.emp && r.emp !== IGNORE && r.s.ready && !r.saved && !r.twice);
   const savedCount = current.filter((r) => r.saved).length;
+  const toFix = toCheck + unmatched.length;
+  const finished = !toFix && !applicable.length;
   const allClosed = shown.length > 0 && shown.every((r) => closed.has(r.d.key));
 
 
   async function apply() {
     const skipped = rows.filter((r) => r.emp !== IGNORE && !(r.emp && r.s.ready)).length;
     const left = skipped ? t("{n} day(s) still need a missing time or a name match. They'll stay here until they're done.", { n: skipped }) : '';
-    if (!confirm(`${t('Add the hours for {n} day(s) to the timesheets?', { n: applicable.length })}\n\n${left}`.trim())) return;
+    if (!(await ask(`${t('Add the hours for {n} day(s) to the timesheets?', { n: applicable.length })}\n${left}`, t('Add to timesheets')))) return;
     setBusy(true);
     setError(null);
     try {
@@ -209,125 +221,124 @@ export default function DailyClockIns() {
       // Re-read so applying twice updates these shifts instead of adding them again.
       setShifts(await fetchShifts(range!));
       setDone(`${t('{n} day(s) added to timesheets.', { n: updated + inserts.length })} ${left}`.trim());
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       setError(errorMessage(err));
     }
     setBusy(false);
   }
 
+  const steps = [
+    { title: t('Upload the file'), note: days ? file : '', done: Boolean(days) },
+    { title: t('Fill in what\'s missing'), note: toFix ? t('{n} left to fix', { n: toFix }) : t('Nothing missing'), done: !toFix },
+    { title: t('Add to timesheets'), note: applicable.length ? t('{n} day(s) ready', { n: applicable.length }) : finished && days ? t('All done') : '', done: finished },
+  ];
+  const at = steps.findIndex((x) => !x.done);
+
   return (
     <>
-      <div>
-        <div className="page-head">
-          <div>
-            <Link to="/hr/timesheets" className="small">← {t('Timesheets')}</Link>
-            <h1 style={{ marginTop: 4 }}>{t('Daily clock-ins')}</h1>
-            <p>{t("Upload the time clock's file, fill in any missing times, then add the hours to timesheets.")}</p>
-          </div>
-          <div className="row">
-            {days && <button className="btn" onClick={startOver}>{t('Start over')}</button>}
-            <button className="btn btn-primary" onClick={() => fileRef.current?.click()}>{days ? t('Upload next file') : t('Upload clock-ins')}</button>
-            <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
-          </div>
+      <div className="page-head">
+        <div>
+          <h1>{t('Daily clock-ins')}</h1>
+          <p>{t("Upload the time clock's file, fill in any missing times, then add the hours to timesheets.")}</p>
         </div>
-        {error && <div className="alert error">{error}</div>}
-        {done && <div className="alert ok">{done}</div>}
+        <div className="row">
+          {days && <button className="btn btn-ghost" onClick={startOver}>{t('Start over')}</button>}
+          {/* Once a file is in, adding the hours is the main thing to do, so this steps back. */}
+          {days && <button className={`btn ${finished ? 'btn-primary' : ''}`} onClick={() => fileRef.current?.click()}><Icon name="upload" /> {t('Upload next file')}</button>}
+          <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" hidden aria-label={t('Upload clock-ins')} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
+        </div>
+      </div>
+      <LoadError from={[employees, saved]} />
+      {error && <div className="alert error" role="alert">{error}</div>}
+      {done && <div className="alert ok row" role="status"><span>{done}</span><Link to="/hr/timesheets">{t('See them in Timesheets')}</Link></div>}
 
-        {!days && (
-          <div className="card stack">
-            <h2>{t('How it works')}</h2>
-            <ol style={{ margin: 0, paddingLeft: 20, lineHeight: 1.8 }}>
-              <li>{bold(t("Each morning, export **yesterday's** punches from the time clock and upload the file as it is."))}</li>
-              <li>{t('Where a punch is missing, type the time in. Start, end and break are worked out for you.')}</li>
-              <li>{bold(t("Click **Add to timesheets**. Days you can't finish yet stay here until you can."))}</li>
-            </ol>
-            <p className="muted small">{t('Your work is saved as you go, so you can close this page and come back to it on this computer. The time clock\'s own "Work Time" figures aren\'t used: they run 1–2½ hours under the punch times. Hours here come from the punches themselves, and the gaps between punches on the same day count as unpaid breaks.')}</p>
-          </div>
-        )}
+      {!days && (
+        <div className="card upload-card">
+          <Icon name="clock" size={40} />
+          <h2>{t("Upload yesterday's punches")}</h2>
+          <p className="muted">{t('Export the file from the time clock and upload it as it is.')}</p>
+          <button className="btn btn-primary btn-big" onClick={() => fileRef.current?.click()}><Icon name="upload" /> {t('Upload clock-ins')}</button>
+          <ol className="how">
+            <li>{bold(t("Each morning, export **yesterday's** punches from the time clock and upload the file as it is."))}</li>
+            <li>{t('Where a punch is missing, type the time in. Start, end and break are worked out for you.')}</li>
+            <li>{bold(t("Click **Add to timesheets**. Days you can't finish yet stay here until you can."))}</li>
+          </ol>
+        </div>
+      )}
 
-        {days && range && (
-          <>
-            <div className="grid grid-4 mb">
-              <div className="card stat"><div className="label">{t('Dates')}</div><div className="value" style={{ fontSize: 17 }}>{rangeText(current.length ? rangeOf(current.map((r) => r.d)) : range)}</div></div>
-              <div className="card stat"><div className="label">{t('Staff · working days')}</div><div className="value">{new Set(current.map((r) => r.d.clockId)).size} · {current.length}</div></div>
-              <div className="card stat"><div className="label">{t('Days to check')}</div><div className="value" style={{ color: toCheck ? 'var(--warn)' : undefined }}>{toCheck}</div></div>
-              <div className="card stat">
-                <div className="label">{t('Ready to add')}</div>
-                <div className="value">{applicable.length}{savedCount > 0 && <span className="small muted" style={{ fontWeight: 500, marginLeft: 8 }}>{t('{n} already in timesheets', { n: savedCount })}</span>}</div>
-              </div>
+      {days && range && (
+        <>
+          <ol className="steps" aria-label={t('Progress')}>
+            {steps.map((x, i) => (
+              <li key={x.title} className={x.done ? 'done' : i === at ? 'now' : ''} aria-current={i === at ? 'step' : undefined}>
+                <span className="mark">{x.done ? <Icon name="check" size={14} /> : i + 1}</span>
+                <span><strong>{x.title}</strong>{x.note && <small>{x.note}</small>}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="muted small">
+            {t('{dates} · {staff} staff · {days} day(s)', { dates: rangeText(current.length ? rangeOf(current.map((r) => r.d)) : range), staff: new Set(current.map((r) => r.d.clockId)).size, days: current.length })}
+            {' · '}
+            {savedAt
+              ? t('✓ Saved on this computer {time}. You can close this page and come back.', { time: new Date(savedAt).toLocaleString(getLang() === 'ja' ? 'ja-JP' : 'en-SG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) })
+              : <span style={{ color: 'var(--danger)' }}>{t("This browser isn't letting the page save your work, so finish and add the hours before closing it.")}</span>}
+          </p>
+
+          {unmatched.length > 0 && (
+            <div className="card mb attention">
+              <h2>{t('Who is this?')}</h2>
+              <p className="muted">
+                {t("These names on the time clock don't match anyone in Employees, so their hours can't be added yet. Choose who each one is (it's remembered for next time).")}{' '}
+                {isHR ? t('If someone is new, add them as an employee first.') : t('If someone is new, ask HR to add them as an employee first.')}
+              </p>
+              {unmatched.map(([id, name]) => (
+                <label key={id} className="match">
+                  <span><strong>{name}</strong> <span className="muted small">{t('Clock ID')} {id}</span></span>
+                  <select value={clockMap[id] ?? ''} onChange={(e) => saveMatch(id, e.target.value)}>
+                    <option value="">{t('Choose…')}</option>
+                    {empList.filter((e) => e.active).map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
+                    <option value={IGNORE}>{t('Not staff: ignore these punches')}</option>
+                  </select>
+                </label>
+              ))}
             </div>
-            <p className="muted small">
-              {bold(t('Last upload: **{file}**.', { file: file.replace(/\*/g, '') }))}{' '}
-              {savedAt
-                ? <span>{t('✓ Saved on this computer {time}. You can close this page and come back.', { time: new Date(savedAt).toLocaleString(getLang() === 'ja' ? 'ja-JP' : 'en-SG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) })}</span>
-                : <span style={{ color: 'var(--danger)' }}>{t("This browser isn't letting the page save your work, so finish and add the hours before closing it.")}</span>}
-            </p>
+          )}
 
-            {unmatched.length > 0 && (
-              <div className="card mb">
-                <h2 className="mb">{t('Names not found')}</h2>
-                <p className="muted small">
-                  {t("These names on the time clock don't match anyone in Employees, so their hours can't be added yet. Choose who each one is (it's remembered for next time).")}{' '}
-                  {isHR ? t('If someone is new, add them as an employee first.') : t('If someone is new, ask HR to add them as an employee first.')}
-                </p>
-                <table className="table">
-                  <thead><tr><th>{t('Clock ID')}</th><th>{t('Name on the time clock')}</th><th style={{ width: 280 }}>{t('Employee')}</th></tr></thead>
-                  <tbody>
-                    {unmatched.map(([id, name]) => (
-                      <tr key={id}>
-                        <td>{id}</td>
-                        <td>{name}</td>
-                        <td>
-                          <select value={clockMap[id] ?? ''} onChange={(e) => saveMatch(id, e.target.value)}>
-                            <option value="">{t('Choose…')}</option>
-                            {empList.filter((e) => e.active).map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
-                            <option value={IGNORE}>{t('Not staff: ignore these punches')}</option>
-                          </select>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            <div className="card">
-              <div className="card-head">
-                <div className="row">
-                  <label className="check"><input type="checkbox" checked={onlyToCheck} onChange={(e) => setOnlyToCheck(e.target.checked)} /> {t('Only show flagged days')}</label>
-                  <button className="btn btn-ghost btn-sm" onClick={() => setClosed(allClosed ? new Set() : new Set(shown.map((r) => r.d.key)))}>{allClosed ? t('Show all punches') : t('Hide all punches')}</button>
-                </div>
-                <div className="row">
-                  <button className="btn btn-primary" onClick={apply} disabled={busy || !applicable.length}>{busy ? t('Adding…') : t('Add {n} day(s) to timesheets', { n: applicable.length })}</button>
-                </div>
-              </div>
-              <div className="table-wrap">
-                <table className="table clock-table">
-                  <thead>
-                    <tr><th>{t('Staff')}</th><th>{t('Date')}</th><th style={{ width: 144 }}>{t('Start')}</th><th style={{ width: 144 }}>{t('End')}</th><th className="num" style={{ width: 90 }}>{t('Break')}</th><th className="num" style={{ width: 80 }}>{t('Hours')}</th><th style={{ width: 210 }}>{t('Check')}</th></tr>
-                  </thead>
-                  <tbody>
-                    {shown.map(({ d, s, emp, saved, notes }) => {
+          <div className="card">
+            <div className="row clock-tools">
+              <label className="check"><input type="checkbox" checked={onlyToCheck} onChange={(e) => setOnlyToCheck(e.target.checked)} /> {t('Only show flagged days')}</label>
+              <button className="btn btn-ghost btn-sm" onClick={() => setClosed(allClosed ? new Set() : new Set(shown.map((r) => r.d.key)))}>{allClosed ? t('Show all punches') : t('Hide all punches')}</button>
+            </div>
+            <div className="table-wrap">
+              <table className="table clock-table">
+                <thead>
+                  <tr><th>{t('Staff')}</th><th>{t('Date')}</th><th style={{ width: 144 }}>{t('Start')}</th><th style={{ width: 144 }}>{t('End')}</th><th className="num" style={{ width: 90 }}>{t('Break')}</th><th className="num" style={{ width: 80 }}>{t('Hours')}</th><th style={{ width: 210 }}>{t('Check')}</th></tr>
+                </thead>
+                {groups.map((g) => (
+                  <tbody key={g.title}>
+                    {groups.length > 1 && <tr className="group"><th colSpan={7} scope="rowgroup">{g.title} <span className="muted">({g.rows.length})</span></th></tr>}
+                    {g.rows.map(({ d, s, emp, saved, notes }) => {
                       const open = !closed.has(d.key);
                       const name = emp && emp !== IGNORE ? emp.full_name : d.name;
                       return (
                         <Fragment key={d.key}>
                           <tr className={`day-row${open ? ' open' : s.ready ? '' : ' flag'}`}>
-                            <td>
+                            <td className="who">
                               <button type="button" className="day-toggle" aria-expanded={open} aria-label={t(open ? 'Hide punches for {who}' : 'Show punches for {who}', { who: `${name}, ${formatDayShort(d.date)}` })} onClick={() => toggle(d.key)}>
-                                <span className="chevron" aria-hidden>▸</span> {name}
+                                <span className="chevron"><Icon name="chevron" size={14} /></span> {name}
                               </button>
                               {!emp && <span className="badge danger" style={{ marginLeft: 6 }}>{t('not matched')}</span>}
                             </td>
-                            <td className="nowrap">{formatDayShort(d.date)}</td>
-                            <td>{s.punches[0]?.time}</td>
-                            <td>{s.end}</td>
-                            <td className="num">{s.breakMinutes != null && t('{n} min', { n: s.breakMinutes })}</td>
-                            <td className="num"><strong>{s.hours?.toFixed(2)}</strong></td>
-                            <td className="small">
-                              {saved && <div style={{ color: 'var(--ok)' }}>{t('✓ In timesheets')}</div>}
+                            <td className="nowrap when">{formatDayShort(d.date)}</td>
+                            <td className="wide-only">{s.punches[0]?.time}</td>
+                            <td className="wide-only">{s.end}</td>
+                            <td className="num" data-label={t('Break')}>{s.breakMinutes != null && t('{n} min', { n: s.breakMinutes })}</td>
+                            <td className="num" data-label={t('Hours')}>{s.hours != null && <strong>{s.hours.toFixed(2)}</strong>}</td>
+                            <td className="small checks">
+                              {saved && <div className="saved"><Icon name="check" size={14} /> {t('In timesheets')}</div>}
                               {s.missing
-                                ? <span className="badge warn">{t('Missing')}</span>
+                                ? <span className="badge warn"><Icon name="warn" size={12} /> {t('Missing')}</span>
                                 : s.issue && <div style={{ color: needsWork(s) ? 'var(--warn)' : 'var(--muted)' }}>{tText(s.issue)}</div>}
                               {s.long && (
                                 <label className="check small"><input type="checkbox" checked={d.checked} onChange={(e) => update(d.key, (x) => ({ ...x, checked: e.target.checked }))} /> {t('These hours are right')}</label>
@@ -350,15 +361,30 @@ export default function DailyClockIns() {
                       );
                     })}
                   </tbody>
-                </table>
-                {!shown.length && <div className="empty">{t('No flagged days.')}</div>}
-              </div>
+                ))}
+              </table>
+              {!shown.length && <div className="empty">{t('No flagged days.')}</div>}
             </div>
-            <p className="muted small mt">{t('Days that match a rostered shift fill in its actual hours and mark it worked. Other days are added as worked shifts. You can upload the same days again: times you typed in are kept, and shifts are updated rather than added twice.')}</p>
-          </>
-        )}
-      </div>
+          </div>
 
+          <details className="mt small muted">
+            <summary>{t('How are the hours worked out?')}</summary>
+            <p>{t('Your work is saved as you go, so you can close this page and come back to it on this computer. The time clock\'s own "Work Time" figures aren\'t used: they run 1–2½ hours under the punch times. Hours here come from the punches themselves, and the gaps between punches on the same day count as unpaid breaks.')}</p>
+            <p>{t('Days that match a rostered shift fill in its actual hours and mark it worked. Other days are added as worked shifts. You can upload the same days again: times you typed in are kept, and shifts are updated rather than added twice.')}</p>
+          </details>
+
+          {applicable.length > 0 && (
+            <div className="action-bar">
+              <span>
+                <strong>{t('{n} day(s) ready', { n: applicable.length })}</strong>
+                {toFix > 0 && <span className="muted"> · {t('{n} left to fix', { n: toFix })}</span>}
+                {savedCount > 0 && <span className="muted"> · {t('{n} already in timesheets', { n: savedCount })}</span>}
+              </span>
+              <button className="btn btn-primary" onClick={apply} disabled={busy}>{busy ? t('Adding…') : t('Add {n} day(s) to timesheets', { n: applicable.length })}</button>
+            </div>
+          )}
+        </>
+      )}
     </>
   );
 }
