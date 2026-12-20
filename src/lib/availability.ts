@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { timeToMinutes, weekday, type YMD } from './dates';
 import { hhmm } from './data';
 import type { Availability } from './types';
@@ -71,9 +72,9 @@ export function fitsShift(av: DayAvailability, start: string, end: string): 'yes
 }
 
 export function describe(av: DayAvailability): string {
-  if (av.status === 'unknown') return 'No availability given';
-  if (av.status === 'unavailable') return `Not available${av.note ? ` (${av.note})` : ''}`;
-  const w = av.windows.length ? av.windows.map((x) => `${x.start}–${x.end}`).join(', ') : 'all day';
-  const b = av.blocked.length ? `, except ${av.blocked.map((x) => `${x.start}–${x.end}`).join(', ')}` : '';
-  return `Available ${w}${b}${av.note ? ` (${av.note})` : ''}`;
+  if (av.status === 'unknown') return t('No availability given');
+  if (av.status === 'unavailable') return `${t('Not available')}${av.note ? ` (${av.note})` : ''}`;
+  const w = av.windows.length ? av.windows.map((x) => `${x.start}–${x.end}`).join(', ') : t('all day');
+  const b = av.blocked.length ? t(', except {hours}', { hours: av.blocked.map((x) => `${x.start}–${x.end}`).join(', ') }) : '';
+  return `${t('Available {hours}', { hours: w })}${b}${av.note ? ` (${av.note})` : ''}`;
 }

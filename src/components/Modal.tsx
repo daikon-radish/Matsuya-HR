@@ -1,3 +1,4 @@
+import { t } from '../lib/i18n';
 import { useEffect, type ReactNode } from 'react';
 
 interface Props {
@@ -20,7 +21,7 @@ export default function Modal({ title, onClose, children, footer, wide }: Props)
       <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <h2>{title}</h2>
-          <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label="Close">
+          <button className="btn btn-ghost btn-sm" onClick={onClose} aria-label={t('Close')}>
             ✕
           </button>
         </div>

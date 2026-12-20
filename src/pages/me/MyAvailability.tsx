@@ -1,5 +1,6 @@
 import AvailabilityEditor from '../../components/AvailabilityEditor';
 import { useAuth } from '../../lib/auth';
+import { t } from '../../lib/i18n';
 
 export default function MyAvailability() {
   const { employee } = useAuth();
@@ -8,8 +9,8 @@ export default function MyAvailability() {
     <>
       <div className="page-head">
         <div>
-          <h1>My availability</h1>
-          <p>Let HR know when you can work.</p>
+          <h1>{t('My availability')}</h1>
+          <p>{t('Let HR know when you can work.')}</p>
         </div>
       </div>
       <div className="card">

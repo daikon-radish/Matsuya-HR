@@ -1,3 +1,4 @@
+import { tText } from './i18n';
 import { useCallback, useEffect, useState } from 'react';
 import { must, supabase } from './supabase';
 import {
@@ -7,6 +8,7 @@ import {
   type Holiday,
   type LeaveType,
   type PayrollSettings,
+  type Staff,
 } from './types';
 
 /** Runs an async loader on mount / when deps change; exposes loading, error and reload. */
@@ -26,7 +28,7 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
           setError(null);
         }
       })
-      .catch((e: Error) => !cancelled && setError(e.message))
+      .catch((e: Error) => !cancelled && setError(errorMessage(e)))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -42,6 +44,11 @@ export async function loadEmployees(activeOnly = false): Promise<Employee[]> {
   let q = supabase.from('employees').select('*').order('full_name');
   if (activeOnly) q = q.eq('active', true);
   return must(await q) as Employee[];
+}
+
+/** Staff for the timesheet pages. Managers can't read the employees table (it holds pay), so they get names only. */
+export async function loadStaff(isHR: boolean): Promise<Staff[]> {
+  return isHR ? loadEmployees() : (must(await supabase.rpc('staff_list')) as Staff[]);
 }
 
 export async function loadHolidays(): Promise<Holiday[]> {
@@ -80,5 +87,5 @@ export function employeeColor(e: Pick<Employee, 'id' | 'color'>): string {
 }
 
 export function errorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+  return tText(e instanceof Error ? e.message : String(e));
 }

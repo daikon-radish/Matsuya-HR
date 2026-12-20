@@ -1,6 +1,8 @@
 // Date helpers that work on 'YYYY-MM-DD' strings in UTC, so the browser's
 // timezone can never shift a date by one day.
 
+import { getLang } from './i18n';
+
 export type YMD = string;
 
 export function parseYMD(s: YMD): Date {
@@ -106,8 +108,30 @@ export const MONTH_NAMES = [
 
 export const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+const WEEKDAY_JA = ['日', '月', '火', '水', '木', '金', '土'];
+
+/** 0 = Sunday → 'Sun' or '日' */
+export const weekdayName = (wd: number) => (getLang() === 'ja' ? WEEKDAY_JA : WEEKDAY_SHORT)[wd];
+
+/** '4 Nov 2026' or '2026年11月4日' */
 export function formatDate(s: YMD | null | undefined): string {
   if (!s) return '';
   const d = parseYMD(s);
+  if (getLang() === 'ja') return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日`;
   return `${d.getUTCDate()} ${MONTH_NAMES[d.getUTCMonth()].slice(0, 3)} ${d.getUTCFullYear()}`;
 }
+
+/** 'Wed 4 Nov 2026' or '2026年11月4日（水）' */
+export function formatDay(s: YMD): string {
+  const wd = weekdayName(weekday(s));
+  return getLang() === 'ja' ? `${formatDate(s)}（${wd}）` : `${wd} ${formatDate(s)}`;
+}
+
+/** The same without the year */
+export const formatDayShort = (s: YMD) => formatDay(s).replace(/^\d{4}年| \d{4}$/, '');
+
+/** 'November' or '11月' */
+export const monthName = (month: number) => (getLang() === 'ja' ? `${month}月` : MONTH_NAMES[month - 1]);
+
+/** 'November 2026' or '2026年11月' */
+export const formatMonth = (year: number, month: number) => (getLang() === 'ja' ? `${year}年${month}月` : `${MONTH_NAMES[month - 1]} ${year}`);

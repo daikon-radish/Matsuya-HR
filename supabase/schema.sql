@@ -11,7 +11,7 @@ create extension if not exists pgcrypto;
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   email text not null,
-  role text not null default 'employee' check (role in ('hr', 'employee')),
+  role text not null default 'employee' check (role in ('hr', 'manager', 'employee')),
   must_change_password boolean not null default true,
   created_at timestamptz not null default now()
 );
@@ -156,6 +156,9 @@ create index if not exists payslips_employee_idx on public.payslips (employee_id
 -- Columns added after the first release (CREATE TABLE IF NOT EXISTS won't add them to an existing table)
 -- Part-timers' Saturday/Sunday hourly rate; null = same as the weekday rate
 alter table public.employees add column if not exists weekend_hourly_rate numeric(8, 2);
+-- 'manager' (restaurant manager: timesheets only) was added after the first release
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles add constraint profiles_role_check check (role in ('hr', 'manager', 'employee'));
 
 -- ============================================================
 -- Helper functions
@@ -166,9 +169,31 @@ returns boolean language sql stable security definer set search_path = public as
   select exists (select 1 from public.profiles where id = auth.uid() and role = 'hr');
 $$;
 
+create or replace function public.is_manager()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and role = 'manager');
+$$;
+
 create or replace function public.my_employee_id()
 returns uuid language sql stable security definer set search_path = public as $$
   select id from public.employees where user_id = auth.uid() limit 1;
+$$;
+
+-- Names only: managers can't read the employees table, because it holds pay, NRIC and dates of birth.
+create or replace function public.staff_list()
+returns table (id uuid, emp_code text, full_name text, employment_type text, color text, active boolean)
+language sql stable security definer set search_path = public as $$
+  select e.id, e.emp_code, e.full_name, e.employment_type, e.color, e.active from public.employees e
+  where public.is_hr() or public.is_manager()
+  order by e.full_name;
+$$;
+
+-- Who is away, dates only, so managers can plan the roster without seeing leave types, reasons or MCs.
+create or replace function public.leave_dates(from_date date, to_date date)
+returns table (employee_id uuid, start_date date, end_date date)
+language sql stable security definer set search_path = public as $$
+  select l.employee_id, l.start_date, l.end_date from public.leave_requests l
+  where (public.is_hr() or public.is_manager()) and l.status = 'approved' and l.start_date <= to_date and l.end_date >= from_date;
 $$;
 
 -- Every new login gets a profile (role 'employee' until HR promotes it).
@@ -249,7 +274,8 @@ grant select, insert, update, delete on all tables in schema public to authentic
 -- The admin-users Edge Function uses the service role (it bypasses RLS but still needs table privileges).
 grant all on all tables in schema public to service_role;
 revoke all on all tables in schema public from anon;
-grant execute on function public.is_hr(), public.my_employee_id(), public.password_changed() to authenticated;
+revoke execute on function public.staff_list(), public.is_manager(), public.leave_dates(date, date) from public, anon;
+grant execute on function public.is_hr(), public.is_manager(), public.staff_list(), public.leave_dates(date, date), public.my_employee_id(), public.password_changed() to authenticated;
 
 -- ============================================================
 -- Row Level Security
@@ -287,9 +313,14 @@ create policy employees_hr_write on public.employees for all to authenticated us
 create policy availability_rw on public.availability for all to authenticated
   using (public.is_hr() or employee_id = public.my_employee_id())
   with check (public.is_hr() or employee_id = public.my_employee_id());
+create policy availability_manager_select on public.availability for select to authenticated using (public.is_manager());
 
--- shifts: employees see their own; HR manages all
-create policy shifts_select on public.shifts for select to authenticated using (public.is_hr() or employee_id = public.my_employee_id());
+-- shifts: employees see their own; managers plan the roster and keep the timesheets (but can't delete worked hours); HR manages all
+create policy shifts_select on public.shifts for select to authenticated
+  using (public.is_hr() or public.is_manager() or employee_id = public.my_employee_id());
+create policy shifts_manager_insert on public.shifts for insert to authenticated with check (public.is_manager());
+create policy shifts_manager_update on public.shifts for update to authenticated using (public.is_manager()) with check (public.is_manager());
+create policy shifts_manager_delete on public.shifts for delete to authenticated using (public.is_manager() and status = 'scheduled');
 create policy shifts_hr_write on public.shifts for all to authenticated using (public.is_hr()) with check (public.is_hr());
 
 -- reference data: everyone signed in can read; HR edits
@@ -299,6 +330,9 @@ create policy leave_types_select on public.leave_types for select to authenticat
 create policy leave_types_hr_write on public.leave_types for all to authenticated using (public.is_hr()) with check (public.is_hr());
 create policy settings_select on public.settings for select to authenticated using (true);
 create policy settings_hr_write on public.settings for all to authenticated using (public.is_hr()) with check (public.is_hr());
+-- managers may only save which time clock name is which employee
+create policy settings_manager_clock_ids on public.settings for all to authenticated
+  using (public.is_manager() and key = 'clock_ids') with check (public.is_manager() and key = 'clock_ids');
 
 -- leave entitlements: see your own; HR manages
 create policy entitlements_select on public.leave_entitlements for select to authenticated using (public.is_hr() or employee_id = public.my_employee_id());

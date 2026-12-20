@@ -2,6 +2,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import PayslipDoc from '../components/PayslipDoc';
 import { MONTH_NAMES } from '../lib/dates';
 import { loadSettings, useLoad } from '../lib/data';
+import { t } from '../lib/i18n';
 import { must, supabase } from '../lib/supabase';
 import type { Payslip, PayrollRun } from '../lib/types';
 
@@ -32,18 +33,18 @@ export default function PayslipPage() {
   return (
     <>
       <div className="row no-print mb">
-        <button className="btn" onClick={() => navigate(-1)}>← Back</button>
+        <button className="btn" onClick={() => navigate(-1)}>{t('← Back')}</button>
         <span className="spacer" />
-        <button className="btn btn-primary" onClick={print} disabled={!slips.data?.length}>Print / Save as PDF</button>
+        <button className="btn btn-primary" onClick={print} disabled={!slips.data?.length}>{t('Print / Save as PDF')}</button>
       </div>
       {slips.error && <div className="alert error">{slips.error}</div>}
       {slips.loading || settings.loading ? (
-        <div className="loading">Loading…</div>
+        <div className="loading">{t('Loading…')}</div>
       ) : !slips.data?.length ? (
-        <div className="card empty">Payslip not found.</div>
+        <div className="card empty">{t('Payslip not found.')}</div>
       ) : (
         <div className="stack">
-          <p className="muted small no-print">Tip: in the print dialog choose "Save as PDF" as the printer to get a PDF file.</p>
+          <p className="muted small no-print">{t('Tip: in the print dialog choose "Save as PDF" as the printer to get a PDF file.')}</p>
           {slips.data.map((p) => (
             <PayslipDoc key={p.id} result={p.result} company={settings.data!.company} payDate={p.payroll_runs?.pay_date ?? null} draft={p.status !== 'finalized'} />
           ))}

@@ -1,3 +1,4 @@
+import { t } from './lib/i18n';
 import type { ReactNode } from 'react';
 import { HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout';
@@ -15,6 +16,7 @@ import PayrollRunPage from './pages/hr/PayrollRun';
 import Roster from './pages/hr/Roster';
 import Settings from './pages/hr/Settings';
 import Timesheets from './pages/hr/Timesheets';
+import DailyClockIns from './pages/hr/DailyClockIns';
 import MyAvailability from './pages/me/MyAvailability';
 import MyHome from './pages/me/MyHome';
 import MyLeave from './pages/me/MyLeave';
@@ -36,13 +38,13 @@ function NotConfigured() {
 
 function Gate({ children }: { children: ReactNode }) {
   const { loading, session, profile } = useAuth();
-  if (loading) return <div className="auth-page loading">Loading…</div>;
+  if (loading) return <div className="auth-page loading">{t('Loading…')}</div>;
   if (!session) return <Login />;
   if (!profile) {
     return (
       <div className="auth-page">
         <div className="card auth-card">
-          <p>Your account has no profile yet. Ask HR to check it, or run supabase/schema.sql again.</p>
+          <p>{t('Your account has no profile yet. Ask HR to check it, or run supabase/schema.sql again.')}</p>
         </div>
       </div>
     );
@@ -53,17 +55,23 @@ function Gate({ children }: { children: ReactNode }) {
 
 function HROnly({ children }: { children: ReactNode }) {
   const { isHR } = useAuth();
-  return isHR ? <>{children}</> : <Navigate to="/me" replace />;
+  return isHR ? <>{children}</> : <Navigate to="/" replace />;
+}
+
+function HROrManager({ children }: { children: ReactNode }) {
+  const { isHR, isManager } = useAuth();
+  return isHR || isManager ? <>{children}</> : <Navigate to="/" replace />;
 }
 
 function Home() {
-  const { isHR, employee } = useAuth();
+  const { isHR, isManager, employee } = useAuth();
   if (isHR) return <Navigate to="/hr" replace />;
+  if (isManager) return <Navigate to="/hr/timesheets/clock-ins" replace />;
   if (employee) return <Navigate to="/me" replace />;
   return (
     <div className="card">
-      <h2>No employee record</h2>
-      <p className="muted mt">Your login isn't linked to an employee record yet. Please ask HR to link it.</p>
+      <h2>{t('No employee record')}</h2>
+      <p className="muted mt">{t("Your login isn't linked to an employee record yet. Please ask HR to link it.")}</p>
     </div>
   );
 }
@@ -78,8 +86,9 @@ export default function App() {
             <Route element={<Layout />}>
               <Route index element={<Home />} />
               <Route path="hr" element={<HROnly><Dashboard /></HROnly>} />
-              <Route path="hr/roster" element={<HROnly><Roster /></HROnly>} />
-              <Route path="hr/timesheets" element={<HROnly><Timesheets /></HROnly>} />
+              <Route path="hr/roster" element={<HROrManager><Roster /></HROrManager>} />
+              <Route path="hr/timesheets" element={<HROrManager><Timesheets /></HROrManager>} />
+              <Route path="hr/timesheets/clock-ins" element={<HROrManager><DailyClockIns /></HROrManager>} />
               <Route path="hr/leave" element={<HROnly><LeaveAdmin /></HROnly>} />
               <Route path="hr/payroll" element={<HROnly><Payroll /></HROnly>} />
               <Route path="hr/payroll/:year/:month" element={<HROnly><PayrollRunPage /></HROnly>} />

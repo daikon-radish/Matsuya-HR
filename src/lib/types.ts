@@ -2,7 +2,8 @@ import type { PrScheme, Residency } from './payroll/cpf';
 import type { ShgFund } from './payroll/shg';
 import type { PayrollOverrides, PayslipResult } from './payroll/pay';
 
-export type Role = 'hr' | 'employee';
+export type Role = 'hr' | 'manager' | 'employee';
+export const ROLE_LABELS: Record<Role, string> = { hr: 'HR', manager: 'Restaurant manager', employee: 'Employee' };
 
 export interface Profile {
   id: string;
@@ -41,6 +42,9 @@ export interface Employee {
   active: boolean;
   user_id: string | null;
 }
+
+/** The parts of an employee that restaurant managers may see: no pay, NRIC or date of birth */
+export type Staff = Pick<Employee, 'id' | 'emp_code' | 'full_name' | 'employment_type' | 'color' | 'active'>;
 
 export type DayType = 'auto' | 'normal' | 'rest_day' | 'public_holiday';
 
@@ -94,6 +98,14 @@ export interface LeaveRequest {
   status: 'pending' | 'approved' | 'rejected' | 'cancelled';
   hr_note: string | null;
   created_at: string;
+}
+
+/** Approved leave as the roster needs it. Managers only get the dates, so their leave_type is null. */
+export interface Away {
+  employee_id: string;
+  start_date: string;
+  end_date: string;
+  leave_type: string | null;
 }
 
 export interface LeaveEntitlement {

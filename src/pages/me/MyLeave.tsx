@@ -3,6 +3,7 @@ import LeaveForm, { openAttachment } from '../../components/LeaveForm';
 import { useAuth } from '../../lib/auth';
 import { formatDate } from '../../lib/dates';
 import { errorMessage, loadHolidays, loadLeaveTypes, useLoad } from '../../lib/data';
+import { t, tText } from '../../lib/i18n';
 import { computeBalances } from '../../lib/leaveBalance';
 import { must, supabase } from '../../lib/supabase';
 import type { LeaveEntitlement, LeaveRequest } from '../../lib/types';
@@ -27,11 +28,11 @@ export default function MyLeave() {
 
   if (!employee) return null;
   const balances = data.data ? computeBalances(employee, year, types.data ?? [], data.data.ent, data.data.requests) : [];
-  const typeName = (code: string) => types.data?.find((t) => t.code === code)?.name ?? code;
+  const typeName = (code: string) => tText(types.data?.find((x) => x.code === code)?.name ?? code);
   const list = (data.data?.requests ?? []).filter((r) => r.start_date.startsWith(String(year)));
 
   async function cancel(r: LeaveRequest) {
-    if (!confirm('Cancel this leave request?')) return;
+    if (!confirm(t('Cancel this leave request?'))) return;
     try {
       must(await supabase.from('leave_requests').update({ status: 'cancelled' }).eq('id', r.id));
       data.reload();
@@ -44,14 +45,14 @@ export default function MyLeave() {
     <>
       <div className="page-head">
         <div>
-          <h1>My leave</h1>
-          <p>Apply for leave and upload your MC. HR will approve it here.</p>
+          <h1>{t('My leave')}</h1>
+          <p>{t('Apply for leave and upload your MC. HR will approve it here.')}</p>
         </div>
         <div className="row">
           <select value={year} onChange={(e) => setYear(Number(e.target.value))} style={{ width: 100 }}>
             {[year - 1, year, year + 1].map((y) => <option key={y}>{y}</option>)}
           </select>
-          <button className="btn btn-primary" onClick={() => setShowForm(true)}>Apply for leave</button>
+          <button className="btn btn-primary" onClick={() => setShowForm(true)}>{t('Apply for leave')}</button>
         </div>
       </div>
       {error && <div className="alert error">{error}</div>}
@@ -59,19 +60,19 @@ export default function MyLeave() {
       <div className="grid grid-4 mb">
         {balances.map((b) => (
           <div key={b.code} className="card stat">
-            <div className="label">{b.name}</div>
-            <div className="value">{b.remaining ?? '—'}<span className="muted small"> {b.entitlement != null && `of ${b.entitlement} left`}</span></div>
-            {b.pending > 0 && <div className="small muted">{b.pending} pending</div>}
+            <div className="label">{tText(b.name)}</div>
+            <div className="value">{b.remaining ?? '—'}<span className="muted small"> {b.entitlement != null && t('of {n} left', { n: b.entitlement })}</span></div>
+            {b.pending > 0 && <div className="small muted">{t('{n} day(s) pending', { n: b.pending })}</div>}
           </div>
         ))}
       </div>
 
       <div className="card">
-        <h2 className="mb">Requests in {year}</h2>
+        <h2 className="mb">{t('Requests in {year}', { year })}</h2>
         <div className="table-wrap">
           <table className="table">
             <thead>
-              <tr><th>Type</th><th>Dates</th><th className="num">Days</th><th>Status</th><th></th></tr>
+              <tr><th>{t('Type')}</th><th>{t('Dates')}</th><th className="num">{t('Days')}</th><th>{t('Status')}</th><th></th></tr>
             </thead>
             <tbody>
               {list.map((r) => (
@@ -79,20 +80,20 @@ export default function MyLeave() {
                   <td>
                     {typeName(r.leave_type)}
                     {r.reason && <div className="muted small">{r.reason}</div>}
-                    {r.hr_note && <div className="small">HR: {r.hr_note}</div>}
+                    {r.hr_note && <div className="small">{t('HR')}: {r.hr_note}</div>}
                   </td>
                   <td className="nowrap">{formatDate(r.start_date)}{r.end_date !== r.start_date && ` – ${formatDate(r.end_date)}`}{r.half_day && ' (½)'}</td>
                   <td className="num">{Number(r.days)}</td>
-                  <td><span className={`badge ${STATUS_BADGE[r.status]}`}>{r.status}</span></td>
+                  <td><span className={`badge ${STATUS_BADGE[r.status]}`}>{t(r.status)}</span></td>
                   <td className="right nowrap">
                     {r.attachment_path && <button className="btn btn-ghost btn-sm" onClick={() => openAttachment(r.attachment_path!)}>📎</button>}
-                    {r.status === 'pending' && <button className="btn btn-sm" onClick={() => cancel(r)}>Cancel</button>}
+                    {r.status === 'pending' && <button className="btn btn-sm" onClick={() => cancel(r)}>{t('Cancel request')}</button>}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {!list.length && <div className="empty">No leave requests this year.</div>}
+          {!list.length && <div className="empty">{t('No leave requests this year.')}</div>}
         </div>
       </div>
 

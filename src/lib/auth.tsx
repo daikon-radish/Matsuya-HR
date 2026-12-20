@@ -10,6 +10,8 @@ interface AuthState {
   /** The employee record linked to this login, if any (HR can have one too) */
   employee: Employee | null;
   isHR: boolean;
+  /** Restaurant manager: roster and timesheets only */
+  isManager: boolean;
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -58,6 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profile,
     employee,
     isHR: profile?.role === 'hr',
+    isManager: profile?.role === 'manager',
     refresh: async () => {
       const { data } = await supabase.auth.getSession();
       await load(data.session);

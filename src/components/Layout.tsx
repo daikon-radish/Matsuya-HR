@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../lib/auth';
+import { t, tText } from '../lib/i18n';
 import { supabase } from '../lib/supabase';
+import { ROLE_LABELS } from '../lib/types';
+import LangSwitch from './LangSwitch';
 
 export default function Layout() {
-  const { isHR, employee, session, signOut } = useAuth();
+  const { isHR, isManager, profile, employee, session, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const [pendingLeave, setPendingLeave] = useState(0);
   const location = useLocation();
@@ -27,7 +30,7 @@ export default function Layout() {
           <span className="brand-mark">M</span> Matsuya HR
         </div>
         <button className="btn btn-sm" style={{ background: 'transparent', color: '#fff' }} onClick={() => setOpen(true)}>
-          Menu
+          {t('Menu')}
         </button>
       </div>
       <aside className={`sidebar${open ? ' open' : ''}`}>
@@ -37,43 +40,52 @@ export default function Layout() {
           </div>
           {open && (
             <button className="btn btn-sm" onClick={() => setOpen(false)}>
-              Close
+              {t('Close')}
             </button>
           )}
         </div>
         <nav className="nav">
           {isHR && (
             <>
-              <div className="nav-section">HR</div>
-              <NavLink to="/hr" end>Dashboard</NavLink>
-              <NavLink to="/hr/roster">Roster</NavLink>
-              <NavLink to="/hr/timesheets">Timesheets</NavLink>
+              <div className="nav-section">{t('HR')}</div>
+              <NavLink to="/hr" end>{t('Dashboard')}</NavLink>
+              <NavLink to="/hr/roster">{t('Roster')}</NavLink>
+              <NavLink to="/hr/timesheets">{t('Timesheets')}</NavLink>
               <NavLink to="/hr/leave">
-                Leave {pendingLeave > 0 && <span className="count">{pendingLeave}</span>}
+                {t('Leave')} {pendingLeave > 0 && <span className="count">{pendingLeave}</span>}
               </NavLink>
-              <NavLink to="/hr/payroll">Payroll</NavLink>
-              <NavLink to="/hr/employees">Employees</NavLink>
-              <NavLink to="/hr/settings">Settings</NavLink>
+              <NavLink to="/hr/payroll">{t('Payroll')}</NavLink>
+              <NavLink to="/hr/employees">{t('Employees')}</NavLink>
+              <NavLink to="/hr/settings">{t('Settings')}</NavLink>
+            </>
+          )}
+          {isManager && (
+            <>
+              <div className="nav-section">{t('Restaurant')}</div>
+              <NavLink to="/hr/timesheets/clock-ins">{t('Daily clock-ins')}</NavLink>
+              <NavLink to="/hr/timesheets" end>{t('Timesheets')}</NavLink>
+              <NavLink to="/hr/roster">{t('Roster')}</NavLink>
             </>
           )}
           {employee && (
             <>
-              <div className="nav-section">{isHR ? 'Me' : 'Menu'}</div>
-              <NavLink to="/me" end>Home</NavLink>
-              <NavLink to="/me/shifts">My shifts</NavLink>
-              <NavLink to="/me/availability">My availability</NavLink>
-              <NavLink to="/me/leave">My leave</NavLink>
-              <NavLink to="/me/payslips">My payslips</NavLink>
+              <div className="nav-section">{isHR || isManager ? t('Me') : t('Menu')}</div>
+              <NavLink to="/me" end>{t('Home')}</NavLink>
+              <NavLink to="/me/shifts">{t('My shifts')}</NavLink>
+              <NavLink to="/me/availability">{t('My availability')}</NavLink>
+              <NavLink to="/me/leave">{t('My leave')}</NavLink>
+              <NavLink to="/me/payslips">{t('My payslips')}</NavLink>
             </>
           )}
-          <div className="nav-section">Account</div>
-          <NavLink to="/account/password">Change password</NavLink>
+          <div className="nav-section">{t('Account')}</div>
+          <NavLink to="/account/password">{t('Change password')}</NavLink>
         </nav>
         <div className="sidebar-footer">
           <div className="who">{employee?.full_name ?? session?.user.email}</div>
-          <div>{isHR ? 'HR' : 'Employee'}</div>
+          <div>{tText(ROLE_LABELS[profile?.role ?? 'employee'])}</div>
+          <LangSwitch />
           <button className="btn btn-sm" onClick={signOut}>
-            Sign out
+            {t('Sign out')}
           </button>
         </div>
       </aside>

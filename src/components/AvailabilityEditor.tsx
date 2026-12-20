@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { formatDate, todayYMD, WEEKDAY_SHORT } from '../lib/dates';
+import { formatDate, todayYMD, weekdayName } from '../lib/dates';
 import { errorMessage, hhmm, useLoad } from '../lib/data';
+import { t } from '../lib/i18n';
 import { must, supabase } from '../lib/supabase';
 import type { Availability } from '../lib/types';
 
@@ -19,7 +20,7 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
     [employeeId],
   );
   const [week, setWeek] = useState<Record<number, WeekRow>>({});
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [one, setOne] = useState({ date: todayYMD(), available: false, allDay: true, start: '09:00', end: '18:00', note: '' });
 
@@ -50,10 +51,10 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
         note: week[d].note || null,
       }));
       if (rows.length) must(await supabase.from('availability').insert(rows));
-      setMsg('Weekly availability saved');
+      setMsg({ ok: true, text: t('Weekly availability saved') });
       reload();
     } catch (err) {
-      setMsg(errorMessage(err));
+      setMsg({ ok: false, text: errorMessage(err) });
     }
     setBusy(false);
   }
@@ -74,7 +75,7 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
       setOne((o) => ({ ...o, note: '' }));
       reload();
     } catch (err) {
-      setMsg(errorMessage(err));
+      setMsg({ ok: false, text: errorMessage(err) });
     }
   }
 
@@ -83,7 +84,7 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
       must(await supabase.from('availability').delete().eq('id', id));
       reload();
     } catch (err) {
-      setMsg(errorMessage(err));
+      setMsg({ ok: false, text: errorMessage(err) });
     }
   }
 
@@ -92,10 +93,10 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
   return (
     <div className="stack">
       {error && <div className="alert error">{error}</div>}
-      {msg && <div className={`alert ${msg.includes('saved') ? 'ok' : 'error'}`}>{msg}</div>}
+      {msg && <div className={`alert ${msg.ok ? 'ok' : 'error'}`}>{msg.text}</div>}
       <div>
-        <h2>Usual weekly availability</h2>
-        <p className="muted small">Tick the days you can work and the hours you're free. HR uses this when assigning shifts.</p>
+        <h2>{t('Usual weekly availability')}</h2>
+        <p className="muted small">{t("Tick the days you can work and the hours you're free. HR uses this when assigning shifts.")}</p>
       </div>
       <div className="avail-grid">
         {ORDER.map((d) =>
@@ -103,18 +104,18 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
             <div key={d} style={{ display: 'contents' }}>
               <label className="check">
                 <input type="checkbox" checked={week[d].on} onChange={(e) => setDay(d, { on: e.target.checked })} />
-                {WEEKDAY_SHORT[d]}
+                {weekdayName(d)}
               </label>
               <div className="avail-day">
                 {week[d].on ? (
                   <>
-                    <input type="time" value={week[d].start} onChange={(e) => setDay(d, { start: e.target.value })} aria-label={`${WEEKDAY_SHORT[d]} from`} />
-                    <span className="muted">to</span>
-                    <input type="time" value={week[d].end} onChange={(e) => setDay(d, { end: e.target.value })} aria-label={`${WEEKDAY_SHORT[d]} until`} />
-                    <input placeholder="Note (optional)" value={week[d].note} onChange={(e) => setDay(d, { note: e.target.value })} style={{ maxWidth: 220 }} />
+                    <input type="time" value={week[d].start} onChange={(e) => setDay(d, { start: e.target.value })} aria-label={t('{day} from', { day: weekdayName(d) })} />
+                    <span className="muted">{t('to')}</span>
+                    <input type="time" value={week[d].end} onChange={(e) => setDay(d, { end: e.target.value })} aria-label={t('{day} until', { day: weekdayName(d) })} />
+                    <input placeholder={t('Note (optional)')} value={week[d].note} onChange={(e) => setDay(d, { note: e.target.value })} style={{ maxWidth: 220 }} />
                   </>
                 ) : (
-                  <span className="muted small">Not available</span>
+                  <span className="muted small">{t('Not available')}</span>
                 )}
               </div>
             </div>
@@ -122,45 +123,45 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
         )}
       </div>
       <div>
-        <button className="btn btn-primary" onClick={saveWeek} disabled={busy}>Save weekly availability</button>
+        <button className="btn btn-primary" onClick={saveWeek} disabled={busy}>{t('Save weekly availability')}</button>
       </div>
 
       <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16 }}>
-        <h2>Specific dates</h2>
-        <p className="muted small">For one-off changes, e.g. exams, a trip, or an extra day you can work.</p>
+        <h2>{t('Specific dates')}</h2>
+        <p className="muted small">{t('For one-off changes, e.g. exams, a trip, or an extra day you can work.')}</p>
       </div>
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <label className="field" style={{ width: 160 }}>
-          Date
+          {t('Date')}
           <input type="date" value={one.date} onChange={(e) => setOne({ ...one, date: e.target.value })} />
         </label>
         <label className="field" style={{ width: 160 }}>
-          I am
+          {t('I am')}
           <select value={one.available ? 'yes' : 'no'} onChange={(e) => setOne({ ...one, available: e.target.value === 'yes' })}>
-            <option value="no">Not available</option>
-            <option value="yes">Available</option>
+            <option value="no">{t('Not available')}</option>
+            <option value="yes">{t('Available')}</option>
           </select>
         </label>
         <label className="check" style={{ paddingBottom: 8 }}>
-          <input type="checkbox" checked={one.allDay} onChange={(e) => setOne({ ...one, allDay: e.target.checked })} /> All day
+          <input type="checkbox" checked={one.allDay} onChange={(e) => setOne({ ...one, allDay: e.target.checked })} /> {t('All day')}
         </label>
         {!one.allDay && (
           <>
             <label className="field" style={{ width: 120 }}>
-              From
+              {t('From')}
               <input type="time" value={one.start} onChange={(e) => setOne({ ...one, start: e.target.value })} />
             </label>
             <label className="field" style={{ width: 120 }}>
-              To
+              {t('To')}
               <input type="time" value={one.end} onChange={(e) => setOne({ ...one, end: e.target.value })} />
             </label>
           </>
         )}
         <label className="field" style={{ flex: 1, minWidth: 160 }}>
-          Note
+          {t('Note')}
           <input value={one.note} onChange={(e) => setOne({ ...one, note: e.target.value })} />
         </label>
-        <button className="btn" onClick={addException}>Add</button>
+        <button className="btn" onClick={addException}>{t('Add')}</button>
       </div>
       {exceptions.length > 0 && (
         <table className="table">
@@ -168,11 +169,11 @@ export default function AvailabilityEditor({ employeeId }: { employeeId: string 
             {exceptions.map((a) => (
               <tr key={a.id}>
                 <td className="nowrap">{formatDate(a.date)}</td>
-                <td>{a.available ? <span className="badge ok">Available</span> : <span className="badge danger">Not available</span>}</td>
-                <td>{a.start_time ? `${hhmm(a.start_time)}–${hhmm(a.end_time)}` : 'All day'}</td>
+                <td>{a.available ? <span className="badge ok">{t('Available')}</span> : <span className="badge danger">{t('Not available')}</span>}</td>
+                <td>{a.start_time ? `${hhmm(a.start_time)}–${hhmm(a.end_time)}` : t('All day')}</td>
                 <td className="muted">{a.note}</td>
                 <td className="right">
-                  <button className="btn btn-ghost btn-sm" onClick={() => removeException(a.id)}>Remove</button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => removeException(a.id)}>{t('Remove')}</button>
                 </td>
               </tr>
             ))}

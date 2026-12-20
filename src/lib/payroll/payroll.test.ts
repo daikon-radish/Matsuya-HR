@@ -212,6 +212,13 @@ describe('Payslip', () => {
     expect(r.earnings.find((e) => e.code === 'REST')?.amount).toBe(120);
   });
   const pt: Partial<Employee> = { employment_type: 'PT', monthly_basic: null, hourly_rate: 14, ot_eligible: true, contract_hours_per_week: 28, work_days: [1, 3, 5, 6] };
+  it('pays clocked hours to the minute, with the gaps between punches unpaid', () => {
+    // Punches 08:56–13:24 and 14:03–15:10 (from the time clock): 5 h 35 m worked, 39 m unpaid break
+    const clocked = { ...shift('2026-11-04', '10:00', '15:00', 60), actual_start: '08:56', actual_end: '15:10', actual_break_minutes: 39 };
+    const r = run({ month: 11, employee: pt, shifts: [clocked] });
+    expect(r.hours.worked).toBe(5.58);
+    expect(r.earnings.find((e) => e.code === 'BASIC')?.amount).toBe(78.17); // 335 min × $14 ÷ 60, rounded only at the end
+  });
   it('part-timer hourly wages, employer-only CPF under $500', () => {
     const shifts = ['2026-10-05', '2026-10-07', '2026-10-09', '2026-10-10'].map((d) => shift(d, '10:00', '18:00'));
     const r = run({ employee: pt, shifts });

@@ -3,7 +3,10 @@
 A small HR portal for Matsuya Foods (Singapore): rostering, availability, timesheets, leave, and monthly payroll with CPF and printable payslips.
 
 - **HR** manages employees, assigns shifts on a calendar, records or imports hours, approves leave, runs payroll and prints payslips. Most screens export to Excel.
+- **Restaurant managers** upload the time clock's file each day (Daily clock-ins), keep the timesheets and plan the roster. They can't see pay or payroll, and only see the dates people are on leave, not the type or reason. Give this access on the employee's Login tab.
 - **Employees** see their shifts, set their availability, apply for leave (with an MC upload), and view or download their payslips.
+- **Adding many employees:** Employees → Export to Excel gives a sheet of everyone with dropdowns (blank if there's nobody yet). Add new people at the bottom and import it. HR sees who will be added first; people already in the app are never changed. Columns are defined in `src/lib/employeeSheet.ts`.
+- **Japanese:** switch language on the sign-in page or at the bottom of the menu. It covers every page; payslips and Excel exports stay in English because they get shared. Texts are in `src/lib/ja.ts`, and the build fails if one is missing.
 
 It's a static React site (GitHub Pages) backed by Supabase (Postgres, logins and file storage), all on free tiers.
 

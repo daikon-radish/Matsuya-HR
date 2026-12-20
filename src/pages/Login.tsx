@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from 'react';
+import LangSwitch from '../components/LangSwitch';
+import { t, tText } from '../lib/i18n';
 import { supabase } from '../lib/supabase';
 
 export default function Login() {
@@ -15,7 +17,7 @@ export default function Login() {
     // On success keep showing "Signing in…" until the app has loaded the profile and replaces this page.
     if (error) {
       setBusy(false);
-      setError(error.message === 'Invalid login credentials' ? 'Wrong email or password.' : error.message);
+      setError(error.message === 'Invalid login credentials' ? t('Wrong email or password.') : tText(error.message));
     }
   }
 
@@ -27,19 +29,20 @@ export default function Login() {
         </div>
         {error && <div className="alert error">{error}</div>}
         <label className="field">
-          Email
+          {t('Email')}
           <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
         <label className="field">
-          Password
+          {t('Password')}
           <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
         <button className="btn btn-primary" style={{ width: '100%' }} disabled={busy}>
-          {busy ? 'Signing in…' : 'Sign in'}
+          {busy ? t('Signing in…') : t('Sign in')}
         </button>
         <p className="muted small" style={{ textAlign: 'center' }}>
-          Forgot your password? Ask HR to reset it.
+          {t('Forgot your password? Ask HR to reset it.')}
         </p>
+        <LangSwitch />
       </form>
     </div>
   );

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import MonthPicker, { currentMonth } from '../../components/MonthPicker';
-import { formatDate, MONTH_NAMES } from '../../lib/dates';
+import { formatDate, formatMonth } from '../../lib/dates';
 import { fmtMoney, useLoad } from '../../lib/data';
+import { t } from '../../lib/i18n';
 import { must, supabase } from '../../lib/supabase';
 import type { PayrollRun } from '../../lib/types';
 
@@ -23,37 +24,37 @@ export default function Payroll() {
     <>
       <div className="page-head">
         <div>
-          <h1>Payroll</h1>
-          <p>Monthly payslips with CPF, OT and leave worked out from timesheets and leave records.</p>
+          <h1>{t('Payroll')}</h1>
+          <p>{t('Monthly payslips with CPF, OT and leave worked out from timesheets and leave records.')}</p>
         </div>
       </div>
       <div className="card mb">
         <div className="row">
-          <span>Open payroll for</span>
+          <span>{t('Open payroll for')}</span>
           <MonthPicker year={ym.year} month={ym.month} onChange={(year, month) => setYM({ year, month })} />
-          <button className="btn btn-primary" onClick={() => navigate(`/hr/payroll/${ym.year}/${ym.month}`)}>Open</button>
+          <button className="btn btn-primary" onClick={() => navigate(`/hr/payroll/${ym.year}/${ym.month}`)}>{t('Open')}</button>
         </div>
       </div>
       <div className="card">
-        <h2 className="mb">Payroll runs</h2>
+        <h2 className="mb">{t('Payroll runs')}</h2>
         {runs.error && <div className="alert error">{runs.error}</div>}
         <div className="table-wrap">
           <table className="table">
             <thead>
               <tr>
-                <th>Month</th>
-                <th>Status</th>
-                <th className="num">Payslips</th>
-                <th className="num">Total net pay</th>
-                <th className="num">Total CPF</th>
-                <th>Pay date</th>
+                <th>{t('Month')}</th>
+                <th>{t('Status')}</th>
+                <th className="num">{t('Payslips')}</th>
+                <th className="num">{t('Total net pay')}</th>
+                <th className="num">{t('Total CPF')}</th>
+                <th>{t('Pay date')}</th>
               </tr>
             </thead>
             <tbody>
               {(runs.data ?? []).map((r) => (
                 <tr key={r.id} className="clickable" onClick={() => navigate(`/hr/payroll/${r.year}/${r.month}`)}>
-                  <td><Link to={`/hr/payroll/${r.year}/${r.month}`}>{MONTH_NAMES[r.month - 1]} {r.year}</Link></td>
-                  <td><span className={`badge ${r.status === 'finalized' ? 'ok' : 'warn'}`}>{r.status === 'finalized' ? 'Finalised' : 'Draft'}</span></td>
+                  <td><Link to={`/hr/payroll/${r.year}/${r.month}`}>{formatMonth(r.year, r.month)}</Link></td>
+                  <td><span className={`badge ${r.status === 'finalized' ? 'ok' : 'warn'}`}>{r.status === 'finalized' ? t('Finalised') : t('Draft')}</span></td>
                   <td className="num">{r.payslips.length}</td>
                   <td className="num">{fmtMoney(r.payslips.reduce((a, p) => a + Number(p.net), 0))}</td>
                   <td className="num">{fmtMoney(r.payslips.reduce((a, p) => a + Number(p.cpf_employee) + Number(p.cpf_employer), 0))}</td>
@@ -62,7 +63,7 @@ export default function Payroll() {
               ))}
             </tbody>
           </table>
-          {!runs.loading && !runs.data?.length && <div className="empty">No payroll yet. Pick a month above to start.</div>}
+          {!runs.loading && !runs.data?.length && <div className="empty">{t('No payroll yet. Pick a month above to start.')}</div>}
         </div>
       </div>
     </>

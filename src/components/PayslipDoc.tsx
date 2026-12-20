@@ -1,5 +1,6 @@
 import { formatDate, MONTH_NAMES } from '../lib/dates';
 import { fmtMoney } from '../lib/data';
+import { inEnglish } from '../lib/i18n';
 import { AGE_BAND_LABELS, SCHEME_LABELS } from '../lib/payroll/cpf';
 import type { PayslipResult } from '../lib/payroll/pay';
 import type { CompanySettings } from '../lib/types';
@@ -11,8 +12,12 @@ interface Props {
   draft?: boolean;
 }
 
-/** Itemised payslip with everything MOM requires (Employment Act s.96). */
-export default function PayslipDoc({ result: r, company, payDate, draft }: Props) {
+/** Itemised payslip with everything MOM requires (Employment Act s.96). Always in English, as it's an official record. */
+export default function PayslipDoc(props: Props) {
+  return inEnglish(() => payslip(props));
+}
+
+function payslip({ result: r, company, payDate, draft }: Props) {
   const otLine = r.earnings.find((e) => e.code === 'OT');
   return (
     <article className="payslip">

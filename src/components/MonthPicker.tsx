@@ -1,4 +1,5 @@
-import { MONTH_NAMES } from '../lib/dates';
+import { formatMonth } from '../lib/dates';
+import { t } from '../lib/i18n';
 
 interface Props {
   year: number;
@@ -13,9 +14,9 @@ export default function MonthPicker({ year, month, onChange }: Props) {
   };
   return (
     <div className="row" style={{ flexWrap: 'nowrap' }}>
-      <button className="btn btn-sm" onClick={() => shift(-1)} aria-label="Previous month">‹</button>
-      <strong style={{ minWidth: 130, textAlign: 'center' }}>{MONTH_NAMES[month - 1]} {year}</strong>
-      <button className="btn btn-sm" onClick={() => shift(1)} aria-label="Next month">›</button>
+      <button className="btn btn-sm" onClick={() => shift(-1)} aria-label={t('Previous month')}>‹</button>
+      <strong style={{ minWidth: 130, textAlign: 'center' }}>{formatMonth(year, month)}</strong>
+      <button className="btn btn-sm" onClick={() => shift(1)} aria-label={t('Next month')}>›</button>
     </div>
   );
 }

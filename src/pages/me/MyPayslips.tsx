@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../lib/auth';
-import { MONTH_NAMES } from '../../lib/dates';
+import { formatMonth } from '../../lib/dates';
 import { fmtMoney, useLoad } from '../../lib/data';
+import { t } from '../../lib/i18n';
 import { must, supabase } from '../../lib/supabase';
 import type { Payslip } from '../../lib/types';
 
@@ -18,8 +19,8 @@ export default function MyPayslips() {
     <>
       <div className="page-head">
         <div>
-          <h1>My payslips</h1>
-          <p>Open a payslip to print it or save it as a PDF.</p>
+          <h1>{t('My payslips')}</h1>
+          <p>{t('Open a payslip to print it or save it as a PDF.')}</p>
         </div>
       </div>
       <div className="card">
@@ -27,21 +28,21 @@ export default function MyPayslips() {
         <div className="table-wrap">
           <table className="table">
             <thead>
-              <tr><th>Month</th><th className="num">Total earnings</th><th className="num">CPF (you)</th><th className="num">Net pay</th><th></th></tr>
+              <tr><th>{t('Month')}</th><th className="num">{t('Total earnings')}</th><th className="num">{t('CPF (you)')}</th><th className="num">{t('Net pay')}</th><th></th></tr>
             </thead>
             <tbody>
               {(slips.data ?? []).map((p) => (
                 <tr key={p.id}>
-                  <td>{MONTH_NAMES[p.month - 1]} {p.year}</td>
+                  <td>{formatMonth(p.year, p.month)}</td>
                   <td className="num">{fmtMoney(p.result.totalEarnings)}</td>
                   <td className="num">{fmtMoney(p.result.cpf.employee)}</td>
                   <td className="num"><strong>{fmtMoney(p.net)}</strong></td>
-                  <td className="right"><Link className="btn btn-sm" to={`/payslip/${p.id}`}>View / PDF</Link></td>
+                  <td className="right"><Link className="btn btn-sm" to={`/payslip/${p.id}`}>{t('View / PDF')}</Link></td>
                 </tr>
               ))}
             </tbody>
           </table>
-          {!slips.loading && !slips.data?.length && <div className="empty">No payslips yet.</div>}
+          {!slips.loading && !slips.data?.length && <div className="empty">{t('No payslips yet.')}</div>}
         </div>
       </div>
     </>

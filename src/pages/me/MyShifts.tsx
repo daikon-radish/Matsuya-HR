@@ -6,9 +6,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../lib/auth';
 import { addDays, localYMD } from '../../lib/dates';
 import { employeeColor, loadHolidays, useLoad } from '../../lib/data';
+import { t } from '../../lib/i18n';
 import { must, supabase } from '../../lib/supabase';
 import type { LeaveRequest, Shift } from '../../lib/types';
-import { holidayEvents, shiftEvent } from '../hr/Roster';
+import { calendarLocale, holidayEvents, shiftEvent } from '../hr/Roster';
 
 export default function MyShifts() {
   const { employee } = useAuth();
@@ -31,9 +32,9 @@ export default function MyShifts() {
   const events = useMemo(() => {
     if (!employee) return [];
     const color = employeeColor(employee);
-    const out: EventInput[] = shifts.map((s) => ({ ...shiftEvent(s, s.status === 'absent' ? 'Absent' : 'Shift', color), editable: false }));
+    const out: EventInput[] = shifts.map((s) => ({ ...shiftEvent(s, s.status === 'absent' ? t('Absent') : t('Shift'), color), editable: false }));
     for (const l of leave) {
-      out.push({ title: `${l.leave_type}${l.status === 'pending' ? ' (pending)' : ''}`, start: l.start_date, end: addDays(l.end_date, 1), allDay: true, backgroundColor: '#e5e7eb', borderColor: '#d1d5db', textColor: '#374151' });
+      out.push({ title: `${l.leave_type}${l.status === 'pending' ? ` ${t('(pending)')}` : ''}`, start: l.start_date, end: addDays(l.end_date, 1), allDay: true, backgroundColor: '#e5e7eb', borderColor: '#d1d5db', textColor: '#374151' });
     }
     out.push(...holidayEvents(holidays.data ?? []));
     return out;
@@ -44,13 +45,14 @@ export default function MyShifts() {
     <>
       <div className="page-head">
         <div>
-          <h1>My shifts</h1>
-          <p>Your roster. Shifts are set by HR; update your availability if anything changes.</p>
+          <h1>{t('My shifts')}</h1>
+          <p>{t('Your roster. Shifts are set by HR; update your availability if anything changes.')}</p>
         </div>
       </div>
       <div className="card calendar-card">
         <FullCalendar
           plugins={[dayGridPlugin, timeGridPlugin]}
+          locale={calendarLocale}
           initialView={window.innerWidth < 700 ? 'timeGridDay' : 'timeGridWeek'}
           headerToolbar={{ left: 'prev,next today', center: 'title', right: 'timeGridDay,timeGridWeek,dayGridMonth' }}
           firstDay={1}

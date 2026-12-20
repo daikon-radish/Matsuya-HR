@@ -20,7 +20,7 @@
   --sidebar-text: #d9d5cf;
   --radius: 10px;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 1px 1px rgba(0, 0, 0, 0.03);
-  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', Meiryo, sans-serif;
   color: var(--text);
   font-size: 14px;
   line-height: 1.5;
@@ -53,6 +53,13 @@ p { margin: 0 0 8px; }
 .sidebar-footer { margin-top: auto; padding: 12px 10px 0; border-top: 1px solid rgba(255, 255, 255, 0.08); font-size: 12px; }
 .sidebar-footer .who { color: #fff; word-break: break-all; }
 .sidebar-footer button { margin-top: 8px; }
+.lang-switch { display: inline-flex; align-self: center; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.lang-switch button { border: 0; background: none; padding: 4px 12px; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; }
+.lang-switch button[aria-pressed='true'] { background: var(--accent); color: #fff; font-weight: 600; cursor: default; }
+.auth-card .lang-switch { width: max-content; margin: 0 auto; }
+.sidebar-footer .lang-switch { display: flex; width: max-content; margin-top: 10px; border-color: rgba(255, 255, 255, 0.2); }
+.sidebar-footer .lang-switch button { margin: 0; color: #cfcac3; }
+.sidebar-footer .lang-switch button[aria-pressed='true'] { background: rgba(255, 255, 255, 0.16); color: #fff; }
 .main { flex: 1; min-width: 0; padding: 28px 32px 48px; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
 .page-head p { color: var(--muted); margin: 4px 0 0; }
@@ -72,6 +79,7 @@ p { margin: 0 0 8px; }
 /* ---------- Building blocks ---------- */
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); padding: 18px; }
 .card + .card { margin-top: 16px; }
+.grid > .card + .card { margin-top: 0; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .grid { display: grid; gap: 16px; }
 .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -211,6 +219,41 @@ table.table { width: 100%; border-collapse: collapse; }
   .payslip .ps-head, .payslip .ps-cols, .payslip .ps-info, .payslip .ps-foot { grid-template-columns: 1fr; display: grid; }
   .payslip .ps-title { text-align: left; }
 }
+
+/* Daily clock-ins: each day, with its punches underneath */
+.clock-table td { vertical-align: top; }
+.clock-table .day-row td { padding-top: 12px; }
+.clock-table .day-row.open td { border-bottom: 0; padding-bottom: 4px; }
+.clock-table .pair-row td { border-bottom: 0; padding: 3px 10px; color: var(--muted); font-size: 13px; vertical-align: middle; }
+.clock-table .pair-row.last td { border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.clock-table .pair-row.gap td { background: var(--warn-soft); padding-top: 8px; padding-bottom: 8px; }
+.clock-table tr.flag td { background: var(--warn-soft); }
+.clock-table .hint { display: block; padding-left: 18px; font-size: 12px; color: var(--warn); }
+.day-toggle { white-space: nowrap; border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; text-align: left; }
+.day-toggle .chevron { display: inline-block; width: 14px; color: var(--muted); transition: transform 0.12s; }
+.day-toggle[aria-expanded='true'] .chevron { transform: rotate(90deg); }
+.punch { display: inline-flex; align-items: center; color: var(--text); }
+.punch button { border: 0; background: none; font: inherit; color: inherit; cursor: pointer; border-radius: 6px; }
+.punch .time { margin-left: -6px; padding: 2px 6px; font-variant-numeric: tabular-nums; }
+.punch .time:hover { background: var(--surface-2); }
+.punch.added .time { background: var(--info-soft); color: var(--info); }
+.punch .remove { padding: 2px 6px; color: var(--muted); opacity: 0; }
+.punch:hover .remove, .punch:focus-within .remove { opacity: 1; }
+.punch .remove:hover { background: var(--danger-soft); color: var(--danger); }
+@media (hover: none) { .punch .remove { opacity: 1; } }
+input.time-box { width: 128px; min-height: 30px; padding: 3px 8px; margin-left: -8px; font-size: 13px; }
+.pair-row.gap input.time-box { border-color: var(--warn); }
+.punch-actions { display: flex; gap: 12px; }
+.punch-actions button { border: 0; background: none; padding: 0; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; }
+.punch-actions button:hover { color: var(--accent); text-decoration: underline; }
+
+/* Timesheets: the way in to Daily clock-ins */
+.clock-banner { display: flex; align-items: center; gap: 16px; padding: 18px 20px; border-radius: var(--radius); border: 1px solid var(--accent); background: var(--accent-soft); color: var(--text); text-decoration: none; }
+.clock-banner:hover { box-shadow: 0 2px 10px rgba(180, 35, 44, 0.14); }
+.clock-banner svg { color: var(--accent); flex: none; }
+.clock-banner .text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.clock-banner strong { font-size: 17px; }
+@media (max-width: 600px) { .clock-banner { flex-wrap: wrap; } .clock-banner .btn { width: 100%; } }
 
 @media print {
   @page { size: A4; margin: 12mm; }

@@ -1,16 +1,22 @@
 import type { DateSelectArg, DatesSetArg, EventClickArg, EventDropArg, EventInput } from '@fullcalendar/core';
+import jaLocale from '@fullcalendar/core/locales/ja';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin, { type EventResizeDoneArg } from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import ShiftModal, { draftFromShift, type ShiftDraft } from '../../components/ShiftModal';
+import { useAuth } from '../../lib/auth';
 import { availabilityOn, describe } from '../../lib/availability';
 import { addDays, eachDay, formatDate, localHM, localYMD, shiftHours, WEEKDAY_SHORT, weekday } from '../../lib/dates';
-import { employeeColor, errorMessage, hhmm, loadEmployees, loadHolidays, useLoad } from '../../lib/data';
+import { employeeColor, errorMessage, hhmm, loadHolidays, loadStaff, useLoad } from '../../lib/data';
 import { downloadWorkbook } from '../../lib/excel';
+import { getLang, inEnglish, t, tText } from '../../lib/i18n';
 import { must, supabase } from '../../lib/supabase';
-import type { Availability, Holiday, LeaveRequest, Shift } from '../../lib/types';
+import type { Availability, Away, Holiday, Shift } from '../../lib/types';
+
+/** Calendar buttons, titles and weekdays in the chosen language */
+export const calendarLocale = getLang() === 'ja' ? jaLocale : undefined;
 
 export function shiftEvent(s: Shift, title: string, color: string): EventInput {
   const start = hhmm(s.actual_start ?? s.start_time);
@@ -30,16 +36,17 @@ export function shiftEvent(s: Shift, title: string, color: string): EventInput {
 }
 
 export function holidayEvents(holidays: Holiday[]): EventInput[] {
-  return holidays.map((h) => ({ start: h.date, allDay: true, display: 'background', backgroundColor: '#fde68a', title: h.name }));
+  return holidays.map((h) => ({ start: h.date, allDay: true, display: 'background', backgroundColor: '#fde68a', title: tText(h.name) }));
 }
 
 export default function Roster() {
-  const employees = useLoad(() => loadEmployees(true), []);
+  const { isHR } = useAuth();
+  const employees = useLoad(async () => (await loadStaff(isHR)).filter((e) => e.active), [isHR]);
   const holidays = useLoad(loadHolidays, []);
   const availability = useLoad(async () => must(await supabase.from('availability').select('*')) as Availability[], []);
   const [range, setRange] = useState<{ start: string; end: string } | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]);
-  const [leave, setLeave] = useState<LeaveRequest[]>([]);
+  const [leave, setLeave] = useState<Away[]>([]);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [overlay, setOverlay] = useState('');
   const [modal, setModal] = useState<ShiftDraft | null>(null);
@@ -51,14 +58,16 @@ export default function Roster() {
     try {
       const [s, l] = await Promise.all([
         supabase.from('shifts').select('*').gte('date', addDays(range.start, -1)).lt('date', range.end),
-        supabase.from('leave_requests').select('*').eq('status', 'approved').lte('start_date', range.end).gte('end_date', range.start),
+        isHR
+          ? supabase.from('leave_requests').select('employee_id, start_date, end_date, leave_type').eq('status', 'approved').lte('start_date', range.end).gte('end_date', range.start)
+          : supabase.rpc('leave_dates', { from_date: range.start, to_date: range.end }),
       ]);
       setShifts(must(s) as Shift[]);
-      setLeave(must(l) as LeaveRequest[]);
+      setLeave((must(l) as Away[]).map((x) => ({ ...x, leave_type: x.leave_type ?? null })));
     } catch (err) {
       setError(errorMessage(err));
     }
-  }, [range]);
+  }, [range, isHR]);
 
   useEffect(() => {
     loadRange();
@@ -77,7 +86,7 @@ export default function Roster() {
     for (const l of leave) {
       const e = byId.get(l.employee_id);
       if (!e || hidden.has(e.id)) continue;
-      out.push({ title: `${e.full_name} · ${l.leave_type}`, start: l.start_date, end: addDays(l.end_date, 1), allDay: true, backgroundColor: '#e5e7eb', borderColor: '#d1d5db', textColor: '#374151', editable: false });
+      out.push({ title: `${e.full_name} · ${l.leave_type ?? t('on leave')}`, start: l.start_date, end: addDays(l.end_date, 1), allDay: true, backgroundColor: '#e5e7eb', borderColor: '#d1d5db', textColor: '#374151', editable: false });
     }
     out.push(...holidayEvents(holidays.data ?? []));
     // Availability overlay for one employee: green = free, red = not available
@@ -152,14 +161,14 @@ export default function Roster() {
         supabase.from('shifts').select('employee_id, date, start_time').gte('date', range.start).lt('date', range.end),
       ]);
       const prev = must(p) as Shift[];
-      if (!prev.length) return setError('No shifts in the previous week to copy.');
+      if (!prev.length) return setError(t('No shifts in the previous week to copy.'));
       // Skip shifts already in this week (e.g. from "Repeat weekly"), so nobody is booked twice.
       const key = (s: Pick<Shift, 'employee_id' | 'date' | 'start_time'>) => `${s.employee_id}|${s.date}|${hhmm(s.start_time)}`;
       const existing = new Set((must(c) as Shift[]).map(key));
       const toCopy = prev.filter((s) => !existing.has(key({ ...s, date: addDays(s.date, 7) })));
-      if (!toCopy.length) return setError('Every shift from the previous week is already in this week.');
+      if (!toCopy.length) return setError(t('Every shift from the previous week is already in this week.'));
       const skipped = prev.length - toCopy.length;
-      const msg = `Copy ${toCopy.length} shift(s) from the week of ${formatDate(prevStart)} into this week?` + (skipped ? ` ${skipped} already here will be skipped.` : '');
+      const msg = t('Copy {n} shift(s) from the week of {date} into this week?', { n: toCopy.length, date: formatDate(prevStart) }) + (skipped ? ` ${t('{n} already here will be skipped.', { n: skipped })}` : '');
       if (!confirm(msg)) return;
       const rows = toCopy.map((s) => ({
         employee_id: s.employee_id,
@@ -189,7 +198,7 @@ export default function Roster() {
         const onLeave = leave.find((l) => l.employee_id === e.id && l.start_date <= d && l.end_date >= d);
         mine.forEach((s) => (total += shiftHours(s.start_time, s.end_time, s.break_minutes)));
         if (mine.length) return mine.map((s) => `${hhmm(s.start_time)}–${hhmm(s.end_time)}`).join(', ');
-        return onLeave ? onLeave.leave_type : '';
+        return onLeave ? onLeave.leave_type ?? 'On leave' : '';
       });
       return [e.full_name, ...cells, Number(total.toFixed(2))];
     });
@@ -227,12 +236,12 @@ export default function Roster() {
     <>
       <div className="page-head">
         <div>
-          <h1>Roster</h1>
-          <p>Drag across the calendar to add a shift. Drag a shift to move it.</p>
+          <h1>{t('Roster')}</h1>
+          <p>{t('Drag across the calendar to add a shift. Drag a shift to move it.')}</p>
         </div>
         <div className="row">
-          {view === 'timeGridWeek' && <button className="btn" onClick={copyPreviousWeek}>Copy last week</button>}
-          <button className="btn" onClick={exportExcel}>Export to Excel</button>
+          {view === 'timeGridWeek' && <button className="btn" onClick={copyPreviousWeek}>{t('Copy last week')}</button>}
+          <button className="btn" onClick={() => inEnglish(exportExcel)}>{t('Export to Excel')}</button>
         </div>
       </div>
       {error && <div className="alert error" onClick={() => setError(null)}>{error}</div>}
@@ -240,22 +249,23 @@ export default function Roster() {
         <div className="row mb" style={{ justifyContent: 'space-between' }}>
           <div className="legend">
             {empList.map((e) => (
-              <button key={e.id} className={hidden.has(e.id) ? 'off' : ''} onClick={() => toggle(e.id)} title="Show/hide">
+              <button key={e.id} className={hidden.has(e.id) ? 'off' : ''} onClick={() => toggle(e.id)} title={t('Show/hide')}>
                 <span className="dot" style={{ background: employeeColor(e) }} />
                 {e.full_name}
               </button>
             ))}
           </div>
           <label className="field" style={{ width: 240 }}>
-            Show availability for
+            {t('Show availability for')}
             <select value={overlay} onChange={(e) => setOverlay(e.target.value)}>
-              <option value="">Nobody</option>
+              <option value="">{t('Nobody')}</option>
               {empList.map((e) => <option key={e.id} value={e.id}>{e.full_name}</option>)}
             </select>
           </label>
         </div>
         <FullCalendar
           plugins={[timeGridPlugin, dayGridPlugin, interactionPlugin]}
+          locale={calendarLocale}
           initialView="timeGridWeek"
           headerToolbar={{ left: 'prev,next today', center: 'title', right: 'timeGridDay,timeGridWeek,dayGridMonth' }}
           firstDay={1}
@@ -282,6 +292,7 @@ export default function Roster() {
         <ShiftModal
           initial={modal}
           employees={empList}
+          canDelete={isHR || modal.status === 'scheduled'}
           availability={availability.data ?? []}
           leave={leave}
           shifts={shifts}

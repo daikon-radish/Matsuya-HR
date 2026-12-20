@@ -31,9 +31,18 @@ export async function readFirstSheet(file: File): Promise<Record<string, unknown
   return XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { raw: true, defval: null });
 }
 
+/** Every sheet as rows of raw cell values (numbers for Excel dates and times). */
+export async function readSheets(file: File): Promise<{ name: string; rows: unknown[][] }[]> {
+  const XLSX = await loadXLSX();
+  const wb = XLSX.read(await file.arrayBuffer(), { cellDates: false, raw: true });
+  return wb.SheetNames.map((name) => ({ name, rows: XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[name], { header: 1, raw: true, defval: '' }) }));
+}
+
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** Excel serial number, 'YYYY-MM-DD' or Singapore-style 'D/M/YYYY' → 'YYYY-MM-DD' */
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+/** Excel serial number, 'YYYY-MM-DD', '4 Nov 2026' or Singapore-style 'D/M/YYYY' → 'YYYY-MM-DD' */
 export function parseDateCell(v: unknown): string | null {
   if (v == null || v === '') return null;
   if (typeof v === 'number') {
@@ -48,6 +57,10 @@ export function parseDateCell(v: unknown): string | null {
     const year = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
     return `${year}-${pad(+m[2])}-${pad(+m[1])}`;
   }
+  // '4 Nov 2026', '04-Nov-26'
+  m = s.match(/^(\d{1,2})[\s-]+([a-z]{3})[a-z]*\.?[\s,-]+(\d{4}|\d{2})$/i);
+  const month = m ? MONTHS.indexOf(m[2].toLowerCase()) : -1;
+  if (m && month >= 0) return `${m[3].length === 2 ? 2000 + Number(m[3]) : m[3]}-${pad(month + 1)}-${pad(+m[1])}`;
   return null;
 }
 

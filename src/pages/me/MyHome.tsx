@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
-import { addDays, formatDate, MONTH_NAMES, todayYMD, WEEKDAY_SHORT, weekday } from '../../lib/dates';
+import { addDays, formatDay, formatMonth, todayYMD } from '../../lib/dates';
 import { fmtMoney, hhmm, loadLeaveTypes, useLoad } from '../../lib/data';
 import { useAuth } from '../../lib/auth';
+import { t, tText } from '../../lib/i18n';
 import { computeBalances } from '../../lib/leaveBalance';
 import { must, supabase } from '../../lib/supabase';
 import type { LeaveEntitlement, LeaveRequest, Payslip, Shift } from '../../lib/types';
@@ -27,7 +28,7 @@ export default function MyHome() {
     };
   }, [employee?.id, today]);
 
-  if (!employee) return <div className="card">Your login isn't linked to an employee record. Please ask HR.</div>;
+  if (!employee) return <div className="card">{t("Your login isn't linked to an employee record. Please ask HR.")}</div>;
   const balances = data.data ? computeBalances(employee, year, types.data ?? [], data.data.ent, data.data.leave) : [];
   const pending = (data.data?.leave ?? []).filter((l) => l.status === 'pending').length;
 
@@ -35,12 +36,12 @@ export default function MyHome() {
     <>
       <div className="page-head">
         <div>
-          <h1>Hi, {employee.full_name.split(' ')[0]}</h1>
-          <p>{WEEKDAY_SHORT[weekday(today)]} {formatDate(today)}</p>
+          <h1>{t('Hi, {name}', { name: employee.full_name.split(' ')[0] })}</h1>
+          <p>{formatDay(today)}</p>
         </div>
         <div className="row">
-          <Link className="btn" to="/me/availability">Update availability</Link>
-          <Link className="btn btn-primary" to="/me/leave">Apply for leave</Link>
+          <Link className="btn" to="/me/availability">{t('Update availability')}</Link>
+          <Link className="btn btn-primary" to="/me/leave">{t('Apply for leave')}</Link>
         </div>
       </div>
       {data.error && <div className="alert error">{data.error}</div>}
@@ -48,17 +49,17 @@ export default function MyHome() {
       <div className="grid grid-2">
         <div className="card">
           <div className="card-head">
-            <h2>Upcoming shifts</h2>
-            <Link to="/me/shifts" className="small">See all</Link>
+            <h2>{t('Upcoming shifts')}</h2>
+            <Link to="/me/shifts" className="small">{t('See all')}</Link>
           </div>
           {(data.data?.shifts ?? []).length === 0 ? (
-            <div className="muted">No shifts in the next two weeks.</div>
+            <div className="muted">{t('No shifts in the next two weeks.')}</div>
           ) : (
             <table className="table">
               <tbody>
                 {data.data!.shifts.map((s) => (
                   <tr key={s.id}>
-                    <td>{s.date === today ? <strong>Today</strong> : `${WEEKDAY_SHORT[weekday(s.date)]} ${formatDate(s.date)}`}</td>
+                    <td>{s.date === today ? <strong>{t('Today')}</strong> : formatDay(s.date)}</td>
                     <td className="right nowrap">{hhmm(s.start_time)}–{hhmm(s.end_time)}</td>
                   </tr>
                 ))}
@@ -69,30 +70,30 @@ export default function MyHome() {
         <div className="stack">
           <div className="card">
             <div className="card-head">
-              <h2>Leave left in {year}</h2>
-              {pending > 0 && <span className="badge warn">{pending} pending</span>}
+              <h2>{t('Leave left in {year}', { year })}</h2>
+              {pending > 0 && <span className="badge warn">{t('{n} pending', { n: pending })}</span>}
             </div>
             <div className="grid grid-2">
               {balances.filter((b) => b.entitlement).map((b) => (
                 <div key={b.code}>
-                  <div className="muted small">{b.name}</div>
-                  <div style={{ fontSize: 20, fontWeight: 650 }}>{b.remaining} <span className="muted small">of {b.entitlement}</span></div>
+                  <div className="muted small">{tText(b.name)}</div>
+                  <div style={{ fontSize: 20, fontWeight: 650 }}>{b.remaining} <span className="muted small">{t('of {n}', { n: b.entitlement! })}</span></div>
                 </div>
               ))}
             </div>
           </div>
           <div className="card">
             <div className="card-head">
-              <h2>Latest payslip</h2>
-              <Link to="/me/payslips" className="small">All payslips</Link>
+              <h2>{t('Latest payslip')}</h2>
+              <Link to="/me/payslips" className="small">{t('All payslips')}</Link>
             </div>
             {data.data?.slip ? (
               <div className="row" style={{ justifyContent: 'space-between' }}>
-                <span>{MONTH_NAMES[data.data.slip.month - 1]} {data.data.slip.year}: <strong>{fmtMoney(data.data.slip.net)}</strong></span>
-                <Link className="btn btn-sm" to={`/payslip/${data.data.slip.id}`}>View</Link>
+                <span>{formatMonth(data.data.slip.year, data.data.slip.month)}: <strong>{fmtMoney(data.data.slip.net)}</strong></span>
+                <Link className="btn btn-sm" to={`/payslip/${data.data.slip.id}`}>{t('View')}</Link>
               </div>
             ) : (
-              <div className="muted">No payslips yet.</div>
+              <div className="muted">{t('No payslips yet.')}</div>
             )}
           </div>
         </div>

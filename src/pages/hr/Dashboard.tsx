@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
-import { addDays, formatDate, MONTH_NAMES, todayYMD, WEEKDAY_SHORT, weekday } from '../../lib/dates';
+import { addDays, formatDate, formatDay, monthName, todayYMD } from '../../lib/dates';
 import { employeeColor, hhmm, loadEmployees, loadHolidays, useLoad } from '../../lib/data';
+import { t, tText } from '../../lib/i18n';
 import { must, supabase } from '../../lib/supabase';
 import type { LeaveRequest, PayrollRun, Shift } from '../../lib/types';
 
@@ -35,42 +36,42 @@ export default function Dashboard() {
     <>
       <div className="page-head">
         <div>
-          <h1>Dashboard</h1>
-          <p>{WEEKDAY_SHORT[weekday(today)]} {formatDate(today)}</p>
+          <h1>{t('Dashboard')}</h1>
+          <p>{formatDay(today)}</p>
         </div>
       </div>
       {data.error && <div className="alert error">{data.error}</div>}
 
       <div className="grid grid-4 mb">
         <div className="card stat">
-          <div className="label">Active staff</div>
+          <div className="label">{t('Active staff')}</div>
           <div className="value">{employees.data?.length ?? '…'}</div>
-          <Link to="/hr/employees">Manage</Link>
+          <Link to="/hr/employees">{t('Manage')}</Link>
         </div>
         <div className="card stat">
-          <div className="label">Leave waiting for approval</div>
+          <div className="label">{t('Leave waiting for approval')}</div>
           <div className="value">{data.data?.pending ?? '…'}</div>
-          <Link to="/hr/leave">Review</Link>
+          <Link to="/hr/leave">{t('Review')}</Link>
         </div>
         <div className="card stat">
-          <div className="label">Working today</div>
+          <div className="label">{t('Working today')}</div>
           <div className="value">{new Set(todayShifts.map((s) => s.employee_id)).size}</div>
-          <Link to="/hr/roster">Roster</Link>
+          <Link to="/hr/roster">{t('Roster')}</Link>
         </div>
         <div className="card stat">
-          <div className="label">{MONTH_NAMES[lastMonth.month - 1]} payroll</div>
+          <div className="label">{t('{month} payroll', { month: monthName(lastMonth.month) })}</div>
           <div className="value" style={{ fontSize: 18, marginTop: 8 }}>
-            {lastRun ? (lastRun.status === 'finalized' ? <span className="badge ok">Finalised</span> : <span className="badge warn">Draft</span>) : <span className="badge">Not started</span>}
+            {lastRun ? (lastRun.status === 'finalized' ? <span className="badge ok">{t('Finalised')}</span> : <span className="badge warn">{t('Draft')}</span>) : <span className="badge">{t('Not started')}</span>}
           </div>
-          <Link to={`/hr/payroll/${lastMonth.year}/${lastMonth.month}`}>Open</Link>
+          <Link to={`/hr/payroll/${lastMonth.year}/${lastMonth.month}`}>{t('Open')}</Link>
         </div>
       </div>
 
       <div className="grid grid-2">
         <div className="card">
-          <h2 className="mb">Next 7 days</h2>
+          <h2 className="mb">{t('Next 7 days')}</h2>
           {(data.data?.shifts ?? []).length === 0 ? (
-            <div className="empty">No shifts rostered. <Link to="/hr/roster">Open the roster</Link></div>
+            <div className="empty">{t('No shifts rostered.')} <Link to="/hr/roster">{t('Open the roster')}</Link></div>
           ) : (
             <table className="table">
               <tbody>
@@ -78,7 +79,7 @@ export default function Dashboard() {
                   const e = byId.get(s.employee_id);
                   return (
                     <tr key={s.id}>
-                      <td className="nowrap">{s.date === today ? <strong>Today</strong> : `${WEEKDAY_SHORT[weekday(s.date)]} ${formatDate(s.date)}`}</td>
+                      <td className="nowrap">{s.date === today ? <strong>{t('Today')}</strong> : formatDay(s.date)}</td>
                       <td>{e && <span className="dot" style={{ background: employeeColor(e) }} />}{e?.full_name}</td>
                       <td className="nowrap right">{hhmm(s.start_time)}–{hhmm(s.end_time)}</td>
                     </tr>
@@ -90,9 +91,9 @@ export default function Dashboard() {
         </div>
         <div className="stack">
           <div className="card">
-            <h2 className="mb">On leave</h2>
+            <h2 className="mb">{t('On leave')}</h2>
             {(data.data?.leave ?? []).length === 0 ? (
-              <div className="muted">Nobody on leave this week.</div>
+              <div className="muted">{t('Nobody on leave this week.')}</div>
             ) : (
               <table className="table">
                 <tbody>
@@ -102,7 +103,7 @@ export default function Dashboard() {
                       <td>{l.leave_type}</td>
                       <td className="nowrap right">
                         {formatDate(l.start_date)}{l.end_date !== l.start_date && ` – ${formatDate(l.end_date)}`}
-                        {onLeaveToday.includes(l) && <span className="badge info" style={{ marginLeft: 6 }}>today</span>}
+                        {onLeaveToday.includes(l) && <span className="badge info" style={{ marginLeft: 6 }}>{t('today')}</span>}
                       </td>
                     </tr>
                   ))}
@@ -111,14 +112,14 @@ export default function Dashboard() {
             )}
           </div>
           <div className="card">
-            <h2 className="mb">Upcoming public holidays</h2>
+            <h2 className="mb">{t('Upcoming public holidays')}</h2>
             {upcomingHolidays.map((h) => (
               <div key={h.date} className="row" style={{ justifyContent: 'space-between', padding: '4px 0' }}>
-                <span>{h.name}</span>
-                <span className="muted">{WEEKDAY_SHORT[weekday(h.date)]} {formatDate(h.date)}</span>
+                <span>{tText(h.name)}</span>
+                <span className="muted">{formatDay(h.date)}</span>
               </div>
             ))}
-            {!upcomingHolidays.length && <div className="muted">None entered. Add them in Settings.</div>}
+            {!upcomingHolidays.length && <div className="muted">{t('None entered. Add them in Settings.')}</div>}
           </div>
         </div>
       </div>

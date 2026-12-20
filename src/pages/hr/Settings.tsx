@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { formatDate, WEEKDAY_SHORT, weekday } from '../../lib/dates';
+import NumberInput from '../../components/NumberInput';
+import { formatDay } from '../../lib/dates';
 import { errorMessage, loadHolidays, loadLeaveTypes, loadSettings, useLoad } from '../../lib/data';
 import { downloadWorkbook, type Cell } from '../../lib/excel';
+import { t, tText } from '../../lib/i18n';
 import { must, supabase } from '../../lib/supabase';
 import type { CompanySettings, LeaveType, PayrollSettings } from '../../lib/types';
 
@@ -21,7 +23,7 @@ export default function Settings() {
   async function saveSettings() {
     try {
       must(await supabase.from('settings').upsert([{ key: 'company', value: company }, { key: 'payroll', value: payroll }]));
-      setMsg({ ok: true, text: 'Settings saved' });
+      setMsg({ ok: true, text: t('Settings saved') });
     } catch (err) {
       setMsg({ ok: false, text: errorMessage(err) });
     }
@@ -31,8 +33,8 @@ export default function Settings() {
     <>
       <div className="page-head">
         <div>
-          <h1>Settings</h1>
-          <p>Company details, overtime rules, public holidays and leave types.</p>
+          <h1>{t('Settings')}</h1>
+          <p>{t('Company details, overtime rules, public holidays and leave types.')}</p>
         </div>
         <BackupButton />
       </div>
@@ -41,58 +43,57 @@ export default function Settings() {
       {company && payroll && (
         <div className="grid grid-2">
           <div className="card stack">
-            <h2>Company (shown on payslips)</h2>
+            <h2>{t('Company (shown on payslips)')}</h2>
             <label className="field">
-              Company name
+              {t('Company name')}
               <input value={company.name} onChange={(e) => setCompany({ ...company, name: e.target.value })} />
             </label>
             <label className="field">
-              UEN
+              {t('UEN')}
               <input value={company.uen} onChange={(e) => setCompany({ ...company, uen: e.target.value })} />
             </label>
             <label className="field">
-              Address
+              {t('Address')}
               <textarea value={company.address} onChange={(e) => setCompany({ ...company, address: e.target.value })} />
             </label>
           </div>
           <div className="card stack">
-            <h2>Payroll rules</h2>
+            <h2>{t('Payroll rules')}</h2>
             <label className="check">
               <input type="checkbox" checked={payroll.ot_auto} onChange={(e) => setPayroll({ ...payroll, ot_auto: e.target.checked })} />
-              Work out overtime automatically from timesheets
+              {t('Work out overtime automatically from timesheets')}
             </label>
             <p className="muted small" style={{ marginTop: -6 }}>
               {payroll.ot_auto
-                ? 'Hours beyond the limits below are paid as overtime. You can still change OT hours on each payslip.'
-                : 'Overtime is entered by hand on each payslip. The payslip shows how much the timesheets suggest, using the limits below.'}
+                ? t('Hours beyond the limits below are paid as overtime. You can still change OT hours on each payslip.')
+                : t('Overtime is entered by hand on each payslip. The payslip shows how much the timesheets suggest, using the limits below.')}
             </p>
             <div className="form-grid" style={{ gridTemplateColumns: '1fr 1fr' }}>
               <label className="field">
-                OT rate (× hourly basic)
-                <input type="number" step="0.1" min="1" value={payroll.ot_multiplier} onChange={(e) => setPayroll({ ...payroll, ot_multiplier: Number(e.target.value) })} />
+                {t('OT rate (× hourly basic)')}
+                <NumberInput step="0.1" min="1" value={payroll.ot_multiplier} onChange={(n) => setPayroll({ ...payroll, ot_multiplier: n })} />
               </label>
               <label className="field">
-                Pay day <span className="hint">(day of next month, max 7)</span>
-                <input type="number" min="1" max="7" value={payroll.pay_day} onChange={(e) => setPayroll({ ...payroll, pay_day: Number(e.target.value) })} />
+                {t('Pay day')} <span className="hint">{t('(day of next month, max 7)')}</span>
+                <NumberInput min="1" max="7" value={payroll.pay_day} onChange={(n) => setPayroll({ ...payroll, pay_day: n })} />
               </label>
               <label className="field">
-                OT after hours per day
-                <input type="number" step="0.5" value={payroll.ot_daily_threshold} onChange={(e) => setPayroll({ ...payroll, ot_daily_threshold: Number(e.target.value) })} />
+                {t('OT after hours per day')}
+                <NumberInput step="0.5" value={payroll.ot_daily_threshold} onChange={(n) => setPayroll({ ...payroll, ot_daily_threshold: n })} />
               </label>
               <label className="field">
-                OT after hours per week
-                <input type="number" step="0.5" value={payroll.ot_weekly_threshold} onChange={(e) => setPayroll({ ...payroll, ot_weekly_threshold: Number(e.target.value) })} />
+                {t('OT after hours per week')}
+                <NumberInput step="0.5" value={payroll.ot_weekly_threshold} onChange={(n) => setPayroll({ ...payroll, ot_weekly_threshold: n })} />
               </label>
             </div>
             <p className="muted small">
-              Employment Act defaults: OT at 1.5× for hours beyond 9 a day or 44 a week, salary paid within 7 days of the month end.
-              CPF rates and ceilings are built in (2026 tables) and are updated in the code each January.
+              {t('Employment Act defaults: OT at 1.5× for hours beyond 9 a day or 44 a week, salary paid within 7 days of the month end. CPF rates and ceilings are built in (2026 tables) and are updated in the code each January.')}
             </p>
           </div>
         </div>
       )}
       <div className="row mt mb">
-        <button className="btn btn-primary" onClick={saveSettings} disabled={!company}>Save settings</button>
+        <button className="btn btn-primary" onClick={saveSettings} disabled={!company}>{t('Save settings')}</button>
       </div>
 
       <div className="grid grid-2">
@@ -134,29 +135,29 @@ function HolidaysCard() {
   return (
     <div className="card">
       <div className="card-head">
-        <h2>Public holidays</h2>
+        <h2>{t('Public holidays')}</h2>
         <select value={year} onChange={(e) => setYear(Number(e.target.value))} style={{ width: 100 }}>
           {[year - 1, year, year + 1].map((y) => <option key={y}>{y}</option>)}
         </select>
       </div>
-      <p className="muted small">MOM publishes next year's list around June. When a holiday falls on a Sunday, add the Monday in lieu too.</p>
+      <p className="muted small">{t("MOM publishes next year's list around June. When a holiday falls on a Sunday, add the Monday in lieu too.")}</p>
       {error && <div className="alert error">{error}</div>}
       <table className="table">
         <tbody>
           {list.map((h) => (
             <tr key={h.date}>
-              <td className="nowrap">{WEEKDAY_SHORT[weekday(h.date)]} {formatDate(h.date)}</td>
-              <td>{h.name}</td>
+              <td className="nowrap">{formatDay(h.date)}</td>
+              <td>{tText(h.name)}</td>
               <td className="right"><button className="btn btn-ghost btn-sm" onClick={() => remove(h.date)}>✕</button></td>
             </tr>
           ))}
         </tbody>
       </table>
-      {!list.length && <div className="empty">No holidays entered for {year}.</div>}
+      {!list.length && <div className="empty">{t('No holidays entered for {year}.', { year })}</div>}
       <div className="row mt" style={{ flexWrap: 'nowrap' }}>
         <input type="date" value={date} onChange={(e) => setDate(e.target.value)} style={{ width: 160 }} />
-        <input placeholder="Holiday name" value={name} onChange={(e) => setName(e.target.value)} />
-        <button className="btn" onClick={add}>Add</button>
+        <input placeholder={t('Holiday name')} value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn" onClick={add}>{t('Add')}</button>
       </div>
     </div>
   );
@@ -185,14 +186,14 @@ function LeaveTypesCard() {
   return (
     <div className="card">
       <div className="card-head">
-        <h2>Leave types</h2>
-        {msg && <span className={`badge ${msg === 'Saved' ? 'ok' : 'danger'}`}>{msg}</span>}
+        <h2>{t('Leave types')}</h2>
+        {msg && <span className={`badge ${msg === 'Saved' ? 'ok' : 'danger'}`}>{tText(msg)}</span>}
       </div>
-      <p className="muted small">Annual, sick and hospitalisation leave default to Employment Act entitlements. For other types, "Days" is the yearly default for everyone.</p>
+      <p className="muted small">{t('Annual, sick and hospitalisation leave default to Employment Act entitlements. For other types, "Days" is the yearly default for everyone.')}</p>
       <div className="table-wrap">
         <table className="table">
           <thead>
-            <tr><th>Code</th><th>Name</th><th>Paid</th><th>Track balance</th><th>Days</th></tr>
+            <tr><th>{t('Code')}</th><th>{t('Name')}</th><th>{t('Paid')}</th><th>{t('Track balance')}</th><th>{t('Days')}</th></tr>
           </thead>
           <tbody>
             {rows.map((r, i) => (
@@ -200,11 +201,11 @@ function LeaveTypesCard() {
                 <td style={{ width: 110 }}>
                   <input value={r.code} disabled={Boolean(types.data?.some((t) => t.code === r.code))} onChange={(e) => set(i, { code: e.target.value })} />
                 </td>
-                <td><input value={r.name} onChange={(e) => set(i, { name: e.target.value })} /></td>
+                <td><input value={r.name} onChange={(e) => set(i, { name: e.target.value })} />{tText(r.name) !== r.name && <div className="muted small">{tText(r.name)}</div>}</td>
                 <td><input type="checkbox" checked={r.paid} onChange={(e) => set(i, { paid: e.target.checked })} /></td>
                 <td><input type="checkbox" checked={r.track_balance} onChange={(e) => set(i, { track_balance: e.target.checked })} /></td>
                 <td style={{ width: 90 }}>
-                  {statutory(r.code) ? <span className="muted small">by law</span> : (
+                  {statutory(r.code) ? <span className="muted small">{t('by law')}</span> : (
                     <input type="number" min="0" step="0.5" value={r.default_days ?? ''} onChange={(e) => set(i, { default_days: e.target.value === '' ? null : Number(e.target.value) })} />
                   )}
                 </td>
@@ -214,8 +215,8 @@ function LeaveTypesCard() {
         </table>
       </div>
       <div className="row mt">
-        <button className="btn" onClick={() => setRows([...rows, { code: '', name: '', paid: true, track_balance: true, default_days: 0, sort_order: rows.length + 1 }])}>+ Add type</button>
-        <button className="btn btn-primary" onClick={save}>Save leave types</button>
+        <button className="btn" onClick={() => setRows([...rows, { code: '', name: '', paid: true, track_balance: true, default_days: 0, sort_order: rows.length + 1 }])}>{t('+ Add type')}</button>
+        <button className="btn btn-primary" onClick={save}>{t('Save leave types')}</button>
       </div>
     </div>
   );
@@ -243,8 +244,8 @@ function BackupButton() {
     setBusy(false);
   }
   return (
-    <button className="btn" onClick={backup} disabled={busy} title="Download every table as one Excel file. Do this monthly and keep it somewhere safe.">
-      {busy ? 'Exporting…' : 'Download full backup'}
+    <button className="btn" onClick={backup} disabled={busy} title={t('Download every table as one Excel file. Do this monthly and keep it somewhere safe.')}>
+      {busy ? t('Exporting…') : t('Download full backup')}
     </button>
   );
 }
