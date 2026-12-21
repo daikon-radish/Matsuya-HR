@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ask, askText, toast } from '../../components/dialogs';
 import Icon from '../../components/Icon';
 import LoadError from '../../components/LoadError';
@@ -7,6 +8,7 @@ import { formatDate } from '../../lib/dates';
 import { errorMessage, loadEmployees, loadHolidays, loadLeaveTypes, useLoad } from '../../lib/data';
 import { downloadWorkbook } from '../../lib/excel';
 import { computeBalances } from '../../lib/leaveBalance';
+import { FIRST_FULL_YEAR } from '../../lib/payroll/leave';
 import { inEnglish, t, tText } from '../../lib/i18n';
 import { must, supabase } from '../../lib/supabase';
 import { LEAVE_STATUS, type LeaveEntitlement, type LeaveRequest } from '../../lib/types';
@@ -24,10 +26,10 @@ export default function LeaveAdmin() {
   const holidays = useLoad(loadHolidays, []);
   const requests = useLoad(
     async () =>
-      must(await supabase.from('leave_requests').select('*').or(`status.eq.pending,and(start_date.gte.${year}-01-01,start_date.lte.${year}-12-31)`).order('start_date', { ascending: false })) as LeaveRequest[],
+      must(await supabase.from('leave_requests').select('*').or(`status.eq.pending,and(start_date.gte.${year - 2}-01-01,start_date.lte.${year}-12-31)`).order('start_date', { ascending: false })) as LeaveRequest[],
     [year],
   );
-  const entitlements = useLoad(async () => must(await supabase.from('leave_entitlements').select('*').eq('year', year)) as LeaveEntitlement[], [year]);
+  const entitlements = useLoad(async () => must(await supabase.from('leave_entitlements').select('*').gte('year', year - 2).lte('year', year)) as LeaveEntitlement[], [year]);
 
   const empList = employees.data ?? [];
   const byId = useMemo(() => new Map(empList.map((e) => [e.id, e])), [empList]);
@@ -178,7 +180,8 @@ export default function LeaveAdmin() {
         </div>
       ) : (
         <div className="card">
-          <p className="muted small">{t("Days left = entitlement − approved leave in {year}. Hospitalisation includes outpatient sick leave, as under the Employment Act. Set custom entitlements on each employee's page.", { year })}</p>
+          {year - 1 < FIRST_FULL_YEAR && year >= FIRST_FULL_YEAR && <div className="alert info" role="status">{t('Annual leave carried from {year} isn\'t counted automatically, because leave taken before the app isn\'t recorded. Click each name to type in their carried days (up to 7).', { year: year - 1 })}</div>}
+          <p className="muted small">{t('Days left of the days available in {year}. Annual leave includes up to 7 days carried from last year; hospitalisation includes medical leave. Click a name to see how it was worked out or to change it.', { year })}</p>
           <div className="table-wrap">
             <table className="table stack-table">
               <thead>
@@ -192,12 +195,12 @@ export default function LeaveAdmin() {
                   const b = balancesFor(e.id);
                   return (
                     <tr key={e.id}>
-                      <td className="lead"><strong>{e.full_name}</strong></td>
+                      <td className="lead"><Link className="btn-link" to={`/hr/employees/${e.id}?tab=leave`} title={t('See or change their leave')}><strong>{e.full_name}</strong></Link></td>
                       {tracked.map((type) => {
                         const x = b.find((y) => y.code === type.code);
                         return (
                           <td key={type.code} className="num" data-label={tText(type.name)}>
-                            <span>{x?.entitlement == null ? '—' : <><strong>{x.remaining}</strong><span className="muted"> / {x.entitlement}</span></>}</span>
+                            <span>{x?.entitlement == null ? '—' : <><strong className={x.remaining! < 0 ? 'short' : ''}>{x.remaining}</strong><span className="muted"> / {x.entitlement}</span>{x.carried > 0 && <span className="block small muted">{t('incl. {n} carried', { n: x.carried })}</span>}{(x.custom || x.customCarry) && <span className="block small muted">{t('set by hand')}</span>}</>}</span>
                             {x?.pending ? <div className="small muted">{t('{n} day(s) pending', { n: x.pending })}</div> : null}
                           </td>
                         );

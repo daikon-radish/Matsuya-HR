@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import AvailabilityEditor from '../../components/AvailabilityEditor';
 import { ask, toast, useUnsaved } from '../../components/dialogs';
 import Icon from '../../components/Icon';
@@ -8,11 +8,12 @@ import NumberInput from '../../components/NumberInput';
 import { todayYMD, weekdayName } from '../../lib/dates';
 import { useAuth } from '../../lib/auth';
 import { employeeColor, errorMessage, loadLeaveTypes, useLoad } from '../../lib/data';
-import { defaultEntitlement } from '../../lib/leaveBalance';
+import { calculated, computeBalances } from '../../lib/leaveBalance';
+import { FIRST_FULL_YEAR, MAX_CARRY_FORWARD } from '../../lib/payroll/leave';
 import { SHG_LABELS, type ShgFund } from '../../lib/payroll/shg';
 import { bold, t, tText } from '../../lib/i18n';
 import { callAdminUsers, must, supabase } from '../../lib/supabase';
-import { ROLE_LABELS, type Employee, type LeaveEntitlement, type Profile, type Role } from '../../lib/types';
+import { ROLE_LABELS, type Employee, type LeaveEntitlement, type LeaveRequest, type Profile, type Role } from '../../lib/types';
 
 type Draft = Omit<Employee, 'id' | 'user_id'>;
 
@@ -40,6 +41,8 @@ const BLANK: Draft = {
   nric_last4: '',
   start_date: todayYMD(),
   end_date: null,
+  probation_end: null,
+  childcare_days: 0,
   active: true,
 };
 
@@ -73,7 +76,8 @@ function EmployeeEdit() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(!isNew);
-  const [tab, setTab] = useState<'details' | 'login' | 'leave' | 'availability'>('details');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<'details' | 'login' | 'leave' | 'availability'>(() => (params.get('tab') === 'leave' ? 'leave' : 'details'));
 
   const load = useCallback(async () => {
     if (isNew) return;
@@ -82,8 +86,10 @@ function EmployeeEdit() {
     setLoadError(error ? errorMessage(error) : null);
     if (data) {
       const { id: _id, user_id, ...rest } = data as Employee;
-      setDraft(rest);
-      setOriginal(rest);
+      // Older records may not have the leave fields yet.
+      const full = { ...rest, probation_end: rest.probation_end ?? null, childcare_days: Number(rest.childcare_days ?? 0) };
+      setDraft(full);
+      setOriginal(full);
       setUserId(user_id);
     }
     setLoading(false);
@@ -221,6 +227,10 @@ function EmployeeEdit() {
               <input type="date" required value={draft.start_date} onChange={(e) => set('start_date', e.target.value)} />
             </label>
             <label className="field">
+              <span>{t('Probation ends')} <span className="hint">{t('(annual leave from then)')}</span></span>
+              <input type="date" min={draft.start_date} value={draft.probation_end ?? ''} onChange={(e) => set('probation_end', e.target.value || null)} />
+            </label>
+            <label className="field">
               {t('Last day')} <span className="hint">{t('(if leaving)')}</span>
               <input type="date" min={draft.start_date} value={draft.end_date ?? ''} onChange={(e) => set('end_date', e.target.value || null)} />
             </label>
@@ -292,6 +302,17 @@ function EmployeeEdit() {
               </label>
               <div className="muted small">{otHint}</div>
             </div>
+
+            <h2 className="section-title">{t('Leave')}</h2>
+            <label className="field">
+              {t('Childcare leave per year')}
+              <select value={draft.childcare_days} onChange={(e) => set('childcare_days', Number(e.target.value))}>
+                <option value={0}>{t('None')}</option>
+                <option value={6}>{t('6 days: Singapore Citizen child under 12')}</option>
+                <option value={2}>{t('2 days: child under 7, not a citizen')}</option>
+              </select>
+            </label>
+            <p className="muted small span-2" style={{ alignSelf: 'end' }}>{t('Annual, medical and hospitalisation leave follow the Employee Handbook and are pro-rated automatically. Change any of them on the Leave entitlement tab.')}</p>
 
             <h2 className="section-title">{t('CPF')}</h2>
             <label className="field">
@@ -515,69 +536,113 @@ function LoginCard({ employeeId, email: initialEmail, userId, onChange }: { empl
 function EntitlementCard({ employee }: { employee: Employee }) {
   const [year, setYear] = useState(new Date().getFullYear());
   const types = useLoad(loadLeaveTypes, []);
-  const rows = useLoad(
-    async () => must(await supabase.from('leave_entitlements').select('*').eq('employee_id', employee.id).eq('year', year)) as LeaveEntitlement[],
-    [employee.id, year],
-  );
+  // Two years back as well, for annual leave carried forward.
+  const data = useLoad(async () => {
+    const [e, r] = await Promise.all([
+      supabase.from('leave_entitlements').select('*').eq('employee_id', employee.id).gte('year', year - 2).lte('year', year),
+      supabase.from('leave_requests').select('*').eq('employee_id', employee.id).gte('start_date', `${year - 2}-01-01`).lte('start_date', `${year}-12-31`),
+    ]);
+    return { rows: must(e) as LeaveEntitlement[], requests: must(r) as LeaveRequest[] };
+  }, [employee.id, year]);
   const [values, setValues] = useState<Record<string, string>>({});
+  const [carry, setCarry] = useState('');
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  const tracked = (types.data ?? []).filter((x) => x.track_balance);
+  const thisYear = (data.data?.rows ?? []).filter((r) => r.year === year);
+  const start = JSON.stringify([Object.fromEntries(thisYear.filter((r) => r.days != null).map((r) => [r.leave_type, String(r.days)])), String(thisYear.find((r) => r.leave_type === 'AL')?.carried ?? '')]);
+  useUnsaved(Boolean(data.data) && JSON.stringify([Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '')), carry]) !== start);
 
   useEffect(() => {
-    setValues(Object.fromEntries((rows.data ?? []).map((r) => [r.leave_type, String(r.days)])));
-  }, [rows.data]);
+    const [v, c] = JSON.parse(start) as [Record<string, string>, string];
+    setValues(v);
+    setCarry(c);
+  }, [start]);
+
+  // What the numbers would be with the boxes as they are now, before saving
+  const preview = useMemo(() => {
+    if (!data.data) return [];
+    const rows = data.data.rows.filter((r) => r.year !== year);
+    for (const x of tracked) {
+      const v = values[x.code];
+      const c = x.code === 'AL' ? carry : '';
+      if ((v ?? '') !== '' || c !== '') rows.push({ id: x.code, employee_id: employee.id, year, leave_type: x.code, days: (v ?? '') === '' ? null : Number(v), carried: c === '' ? null : Number(c) });
+    }
+    return computeBalances(employee, year, tracked, rows, data.data.requests);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.data, values, carry, employee, year, types.data]);
 
   async function save() {
     setMsg(null);
+    setBusy(true);
     try {
-      for (const t of (types.data ?? []).filter((t) => t.track_balance)) {
-        const v = values[t.code];
-        if (v == null || v === '') {
-          must(await supabase.from('leave_entitlements').delete().match({ employee_id: employee.id, year, leave_type: t.code }));
-        } else {
-          must(
-            await supabase
-              .from('leave_entitlements')
-              .upsert({ employee_id: employee.id, year, leave_type: t.code, days: Number(v) }, { onConflict: 'employee_id,year,leave_type' }),
-          );
-        }
+      for (const x of tracked) {
+        const v = values[x.code] ?? '';
+        const c = x.code === 'AL' ? carry : '';
+        const key = { employee_id: employee.id, year, leave_type: x.code };
+        if (v === '' && c === '') must(await supabase.from('leave_entitlements').delete().match(key));
+        else must(await supabase.from('leave_entitlements').upsert({ ...key, days: v === '' ? null : Number(v), ...(x.code === 'AL' ? { carried: c === '' ? null : Number(c) } : {}) }, { onConflict: 'employee_id,year,leave_type' }));
       }
       toast(t('Leave entitlement saved'));
-      rows.reload();
+      data.reload();
     } catch (err) {
       setMsg(errorMessage(err));
     }
+    setBusy(false);
   }
 
   return (
-    <div className="card" style={{ maxWidth: 640 }}>
+    <div className="card" style={{ maxWidth: 860 }}>
       <div className="card-head">
         <h2>{t('Leave entitlement')}</h2>
         <select aria-label={t('Year')} value={year} onChange={(e) => setYear(Number(e.target.value))} style={{ width: 110 }}>
-          {[year - 1, year, year + 1].map((y) => <option key={y}>{y}</option>)}
+          {[new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1].map((y) => <option key={y}>{y}</option>)}
         </select>
       </div>
-      <p className="muted small">
-        {t('Leave blank to use the default: Employment Act minimums for annual and sick leave (pro-rated for part-timers and new joiners). Enter a number to give more, e.g. contractual annual leave or carried-forward days.')}
-      </p>
-      <table className="table">
-        <thead>
-          <tr><th>{t('Leave type')}</th><th className="num">{t('Default')}</th><th style={{ width: 140 }}>{t('This year')}</th></tr>
-        </thead>
-        <tbody>
-          {(types.data ?? []).filter((x) => x.track_balance).map((x) => (
-            <tr key={x.code}>
-              <td>{tText(x.name)}</td>
-              <td className="num">{defaultEntitlement(employee, x, year) ?? '—'}</td>
-              <td>
-                <input type="number" min="0" step="0.5" aria-label={tText(x.name)} placeholder={t('default')} value={values[x.code] ?? ''}
-                  onChange={(e) => setValues((v) => ({ ...v, [x.code]: e.target.value }))} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <p className="muted">{t('Worked out from the Employee Handbook and pro-rated for the days they are employed. To change a number, type it in the box; clear the box to go back to the calculated one.')}</p>
+      <LoadError from={[data, types]} />
+      <div className="table-wrap">
+        <table className="table stack-table">
+          <thead>
+            <tr><th>{t('Leave type')}</th><th>{t('Calculated')}</th><th style={{ width: 120 }}>{t('Set by hand')}</th><th className="num">{t('Total')}</th><th className="num">{t('Taken')}</th><th className="num">{t('Left')}</th></tr>
+          </thead>
+          <tbody>
+            {tracked.map((x) => {
+              const b = preview.find((y) => y.code === x.code);
+              const calc = calculated(employee, x, year);
+              return (
+                <Fragment key={x.code}>
+                  <tr>
+                    <td className="lead"><strong>{tText(x.name)}</strong></td>
+                    <td data-label={t('Calculated')}><span><strong>{calc.days ?? '—'}</strong>{calc.how && <span className="block muted small">{calc.how}</span>}</span></td>
+                    <td data-label={t('Set by hand')}>
+                      <input type="number" min="0" step="0.5" inputMode="decimal" aria-label={t('{leave}: set by hand', { leave: tText(x.name) })} placeholder={calc.days == null ? '' : String(calc.days)} value={values[x.code] ?? ''}
+                        onChange={(e) => setValues((v) => ({ ...v, [x.code]: e.target.value }))} />
+                    </td>
+                    <td className="num" data-label={t('Total')}><strong>{b?.entitlement ?? '—'}</strong></td>
+                    <td className="num" data-label={t('Taken')}>{b?.used ?? 0}{b?.pending ? <span className="block small muted">{t('{n} day(s) pending', { n: b.pending })}</span> : null}</td>
+                    <td className="num" data-label={t('Left')}><strong className={b?.remaining != null && b.remaining < 0 ? 'short' : ''}>{b?.remaining ?? '—'}</strong></td>
+                  </tr>
+                  {x.code === 'AL' && (
+                    <tr className="sub">
+                      <td className="lead">{t('Carried from {year}', { year: year - 1 })}</td>
+                      <td data-label={t('Calculated')}><span className="muted small">{t('Unused annual leave, up to {n} days, to be used by 31 Dec {year}', { n: MAX_CARRY_FORWARD, year })}</span></td>
+                      <td data-label={t('Set by hand')}>
+                        <input type="number" min="0" max={MAX_CARRY_FORWARD} step="0.5" inputMode="decimal" aria-label={t('Carried from {year}', { year: year - 1 })} placeholder={String(b && !b.customCarry ? b.carried : '')} value={carry} onChange={(e) => setCarry(e.target.value)} />
+                      </td>
+                      <td className="num" data-label={t('Total')}>{b ? `+${b.carried}` : ''}</td>
+                      <td /><td />
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="muted small mt">{year - 1 < FIRST_FULL_YEAR ? t('Leave taken in {year} before this app was used isn\'t recorded, so type in the days carried from {year} by hand.', { year: year - 1 }) : t('Worked out from last year\'s leave in the app. Type a number to change it.')}</p>
       <div className="row mt">
-        <button className="btn btn-primary" onClick={save}>{t('Save entitlement')}</button>
+        <button className="btn btn-primary" onClick={save} disabled={busy || !data.data}>{busy ? t('Saving…') : t('Save entitlement')}</button>
         {msg && <span className="badge danger" role="alert">{msg}</span>}
       </div>
     </div>

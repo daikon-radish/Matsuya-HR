@@ -39,6 +39,10 @@ export interface Employee {
   nric_last4: string | null;
   start_date: string;
   end_date: string | null;
+  /** Annual leave can be taken from this date; null = 3 months after starting */
+  probation_end: string | null;
+  /** Childcare leave a year: 0, 2 (child under 7, not a citizen) or 6 (Singapore Citizen child) */
+  childcare_days: number;
   active: boolean;
   user_id: string | null;
 }
@@ -115,7 +119,10 @@ export interface LeaveEntitlement {
   employee_id: string;
   year: number;
   leave_type: string;
-  days: number;
+  /** Set by hand; null = calculated */
+  days: number | null;
+  /** Annual leave carried in from last year, set by hand; null = calculated */
+  carried?: number | null;
 }
 
 export interface Holiday {

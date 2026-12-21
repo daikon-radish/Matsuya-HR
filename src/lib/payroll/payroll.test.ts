@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ageBand, computeCpf, type CpfInput } from './cpf';
-import { countLeaveDays, partTimeFactor, statutoryAnnualLeave, statutorySickLeave } from './leave';
+import { annualLeave, childcareLeave, countLeaveDays, partTimeFactor, sickLeave } from './leave';
 import { calculatePayslip, type PayrollInput } from './pay';
 import { sdl, shgContribution } from './shg';
 import { DEFAULT_PAYROLL_SETTINGS, type Employee, type LeaveRequest, type LeaveType, type Shift } from '../types';
@@ -66,18 +66,35 @@ describe('SHG and SDL', () => {
 });
 
 describe('Leave', () => {
-  it('annual leave: pro-rated in the joining year, +1 per year to 14', () => {
-    expect(statutoryAnnualLeave('2026-06-15', 2026)).toBe(4); // 7 × 6/12 = 3.5 → 4
-    expect(statutoryAnnualLeave('2020-01-01', 2026)).toBe(13);
-    expect(statutoryAnnualLeave('2015-01-01', 2026)).toBe(14);
-    expect(statutoryAnnualLeave('2019-01-01', 2026, partTimeFactor('PT', 22))).toBe(7);
-    expect(statutoryAnnualLeave('2027-01-01', 2026)).toBe(0);
+  it('annual leave follows the handbook: 14 days, +1 a year to 20, pro-rated by days employed', () => {
+    expect(annualLeave('2026-12-01', null, 2026).days).toBe(1); // 14 × 31/365 = 1.19
+    expect(annualLeave('2026-07-02', null, 2026).days).toBe(7); // 14 × 183/365 = 7.02
+    expect(annualLeave('2026-01-01', null, 2026).days).toBe(14);
+    expect(annualLeave('2025-01-01', null, 2026).days).toBe(15); // 2nd year of service all year
+    expect(annualLeave('2025-07-01', null, 2026).days).toBe(15); // 14 until 30 Jun, 15 after: 14.5 → 15
+    expect(annualLeave('2010-03-01', null, 2026).days).toBe(20);
+    expect(annualLeave('2019-01-01', null, 2026, partTimeFactor('PT', 22)).days).toBe(10); // 20 × 22/44
+    expect(annualLeave('2020-01-01', '2026-03-31', 2026).days).toBe(5); // leaving: 20 × 90/365 = 4.9
+    expect(annualLeave('2027-01-01', null, 2026).days).toBe(0);
   });
-  it('sick leave by months of service', () => {
-    expect(statutorySickLeave('2026-06-01', '2026-08-31')).toEqual({ outpatient: 0, hospitalisation: 0 });
-    expect(statutorySickLeave('2026-06-01', '2026-09-01')).toEqual({ outpatient: 5, hospitalisation: 15 });
-    expect(statutorySickLeave('2026-06-01', '2027-01-01')).toEqual({ outpatient: 14, hospitalisation: 60 });
+
+  it('medical and hospitalisation leave by months of service, including the first 3 months', () => {
+    expect(sickLeave('2026-12-01', '2026-12-21')).toEqual({ months: 0, outpatient: 3, hospitalisation: 10 });
+    expect(sickLeave('2026-06-01', '2026-09-01')).toMatchObject({ outpatient: 5, hospitalisation: 15 });
+    expect(sickLeave('2026-06-01', '2026-11-01')).toMatchObject({ outpatient: 11, hospitalisation: 45 });
+    expect(sickLeave('2026-06-01', '2027-01-01')).toMatchObject({ outpatient: 14, hospitalisation: 60 });
+    expect(sickLeave('2027-01-01', '2026-12-21')).toMatchObject({ outpatient: 0, hospitalisation: 0 });
   });
+
+  it('childcare leave starts after 3 months, is pro-rated, and is at least 2 days', () => {
+    expect(childcareLeave(6, '2020-01-01', null, 2026, '2026-12-21').days).toBe(6);
+    expect(childcareLeave(6, '2026-12-01', null, 2026, '2026-12-21').days).toBe(0); // not 3 months yet
+    expect(childcareLeave(6, '2026-03-01', null, 2026, '2026-12-21').days).toBe(5); // 6 × 306/365 = 5.03
+    expect(childcareLeave(6, '2026-09-01', null, 2026, '2026-12-21').days).toBe(2); // 6 × 122/365 = 2.0
+    expect(childcareLeave(2, '2026-08-01', null, 2026, '2026-12-21').days).toBe(2); // 0.84, at least 2
+    expect(childcareLeave(0, '2020-01-01', null, 2026, '2026-12-21').days).toBe(0);
+  });
+
   it('counts working days, skipping rest days and public holidays', () => {
     const monFri = [1, 2, 3, 4, 5];
     expect(countLeaveDays('2026-10-19', '2026-10-25', false, monFri, new Set())).toBe(5);
@@ -111,6 +128,8 @@ const baseEmployee: Employee = {
   nric_last4: null,
   start_date: '2025-01-01',
   end_date: null,
+  probation_end: null,
+  childcare_days: 0,
   active: true,
   user_id: null,
 };

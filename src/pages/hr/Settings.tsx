@@ -181,7 +181,7 @@ function LeaveTypesCard() {
   useEffect(() => setRows(types.data ?? []), [types.data]);
 
   const set = (i: number, patch: Partial<LeaveType>) => setRows(rows.map((r, j) => (i === j ? { ...r, ...patch } : r)));
-  const statutory = (code: string) => ['AL', 'MC', 'HOSP'].includes(code);
+  const statutory = (code: string) => ['AL', 'MC', 'HOSP', 'CHILDCARE'].includes(code);
 
   async function save() {
     try {
@@ -199,7 +199,7 @@ function LeaveTypesCard() {
       <div className="card-head">
         <h2>{t('Leave types')}</h2>
       </div>
-      <p className="muted small">{t('Annual, sick and hospitalisation leave default to Employment Act entitlements. For other types, "Days" is the yearly default for everyone.')}</p>
+      <p className="muted small">{t('Annual, medical, hospitalisation and childcare leave follow the Employee Handbook and are pro-rated automatically. For other types, "Days" is the yearly default for everyone. Types without "Track balance" are recorded but not counted.')}</p>
       <div className="table-wrap">
         <table className="table">
           <thead>
@@ -215,7 +215,7 @@ function LeaveTypesCard() {
                 <td><input type="checkbox" aria-label={t('Paid')} checked={r.paid} onChange={(e) => set(i, { paid: e.target.checked })} /></td>
                 <td><input type="checkbox" aria-label={t('Track balance')} checked={r.track_balance} onChange={(e) => set(i, { track_balance: e.target.checked })} /></td>
                 <td style={{ minWidth: 80 }}>
-                  {statutory(r.code) ? <span className="muted small">{t('by law')}</span> : (
+                  {statutory(r.code) ? <span className="muted small">{t('Handbook')}</span> : (
                     <input type="number" min="0" step="0.5" aria-label={t('Days')} value={r.default_days ?? ''} onChange={(e) => set(i, { default_days: e.target.value === '' ? null : Number(e.target.value) })} />
                   )}
                 </td>

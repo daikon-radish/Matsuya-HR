@@ -40,6 +40,8 @@ create table if not exists public.employees (
   nric_last4 text check (nric_last4 is null or char_length(nric_last4) <= 4),
   start_date date not null default current_date,
   end_date date,
+  probation_end date,
+  childcare_days numeric(3, 1) not null default 0 check (childcare_days between 0 and 6),
   active boolean not null default true,
   user_id uuid unique references auth.users (id) on delete set null,
   created_at timestamptz not null default now()
@@ -96,7 +98,8 @@ create table if not exists public.leave_entitlements (
   employee_id uuid not null references public.employees (id) on delete cascade,
   year integer not null,
   leave_type text not null references public.leave_types (code) on update cascade,
-  days numeric(5, 1) not null,
+  days numeric(5, 1),
+  carried numeric(5, 1),
   unique (employee_id, year, leave_type)
 );
 
@@ -156,6 +159,11 @@ create index if not exists payslips_employee_idx on public.payslips (employee_id
 -- Columns added after the first release (CREATE TABLE IF NOT EXISTS won't add them to an existing table)
 -- Part-timers' Saturday/Sunday hourly rate; null = same as the weekday rate
 alter table public.employees add column if not exists weekend_hourly_rate numeric(8, 2);
+-- Employee Handbook leave (Dec 2026)
+alter table public.employees add column if not exists probation_end date;
+alter table public.employees add column if not exists childcare_days numeric(3, 1) not null default 0 check (childcare_days between 0 and 6);
+alter table public.leave_entitlements add column if not exists carried numeric(5, 1);
+alter table public.leave_entitlements alter column days drop not null;
 -- 'manager' (restaurant manager: timesheets only) was added after the first release
 alter table public.profiles drop constraint if exists profiles_role_check;
 alter table public.profiles add constraint profiles_role_check check (role in ('hr', 'manager', 'employee'));
@@ -379,13 +387,22 @@ create policy leave_files_delete on storage.objects for delete to authenticated
 
 insert into public.leave_types (code, name, paid, default_days, track_balance, sort_order) values
   ('AL', 'Annual leave', true, null, true, 1),
-  ('MC', 'Sick leave (outpatient)', true, null, true, 2),
+  ('MC', 'Medical leave', true, null, true, 2),
   ('HOSP', 'Hospitalisation leave', true, null, true, 3),
-  ('CHILDCARE', 'Childcare leave', true, 0, true, 4),
-  ('COMPASSIONATE', 'Compassionate leave', true, 0, false, 5),
+  ('CHILDCARE', 'Childcare leave', true, null, true, 4),
+  ('COMPASSIONATE', 'Compassionate leave', true, 3, false, 5),
   ('OIL', 'Off in lieu', true, 0, true, 6),
-  ('UNPAID', 'Unpaid leave', false, null, false, 9)
+  ('MARRIAGE', 'Marriage leave', true, 3, false, 7),
+  ('MATERNITY', 'Maternity leave', true, null, false, 8),
+  ('PATERNITY', 'Paternity leave', true, null, false, 9),
+  ('SPL', 'Shared parental leave', true, null, false, 10),
+  ('INFANTCARE', 'Infant care leave', false, 12, false, 11),
+  ('ADOPTION', 'Adoption leave', true, null, false, 12),
+  ('NS', 'National service leave', true, null, false, 13),
+  ('UNPAID', 'Unpaid leave', false, null, false, 20)
 on conflict (code) do nothing;
+update public.leave_types set name = 'Medical leave' where code = 'MC' and name = 'Sick leave (outpatient)';
+update public.leave_types set sort_order = 20 where code = 'UNPAID' and sort_order = 9;
 
 -- Singapore public holidays (MOM). In-lieu Mondays are listed for holidays falling on a Sunday.
 insert into public.holidays (date, name) values

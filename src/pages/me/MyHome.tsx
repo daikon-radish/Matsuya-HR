@@ -17,8 +17,8 @@ export default function MyHome() {
     if (!employee) return null;
     const [shifts, leave, ent, slip] = await Promise.all([
       supabase.from('shifts').select('*').eq('employee_id', employee.id).gte('date', today).lte('date', addDays(today, 13)).neq('status', 'absent').order('date').order('start_time'),
-      supabase.from('leave_requests').select('*').eq('employee_id', employee.id).gte('start_date', `${year}-01-01`),
-      supabase.from('leave_entitlements').select('*').eq('employee_id', employee.id).eq('year', year),
+      supabase.from('leave_requests').select('*').eq('employee_id', employee.id).gte('start_date', `${year - 2}-01-01`),
+      supabase.from('leave_entitlements').select('*').eq('employee_id', employee.id).gte('year', year - 2),
       supabase.from('payslips').select('*').eq('employee_id', employee.id).eq('status', 'finalized').order('year', { ascending: false }).order('month', { ascending: false }).limit(1),
     ]);
     return {

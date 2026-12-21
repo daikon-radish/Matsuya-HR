@@ -6,12 +6,12 @@ import type { Employee } from './types';
 const person = (over: Partial<Employee>): Employee => ({
   id: over.full_name ?? 'x', user_id: null, full_name: 'Tan Wei Ling', emp_code: 'M001', email: 'tan@example.com', phone: '0912 3456', job_title: 'Service crew', outlet: 'Tanjong Pagar', color: '#ff0000',
   employment_type: 'PT', monthly_basic: null, hourly_rate: 14, weekend_hourly_rate: 16, fixed_allowance: 0, ot_eligible: true, work_days: [0, 5, 6], contract_hours_per_week: 24.5, dob: '1995-02-28', residency: 'SC',
-  pr_start_date: null, pr_scheme: 'GG', shg_fund: 'CDAC', nric_last4: '567A', start_date: '2025-01-31', end_date: null, active: true, ...over,
+  pr_start_date: null, pr_scheme: 'GG', shg_fund: 'CDAC', nric_last4: '567A', start_date: '2025-01-31', end_date: null, probation_end: '2025-04-30', childcare_days: 6, active: true, ...over,
 });
 const team = [
   person({}),
   person({ full_name: "O'Brien & <Sons>", emp_code: '007', employment_type: 'FT', monthly_basic: 3200.5, hourly_rate: null, weekend_hourly_rate: null, fixed_allowance: 100, ot_eligible: false, work_days: [1, 2, 3, 4, 5], contract_hours_per_week: null, residency: 'PR', pr_start_date: '2026-01-15', pr_scheme: 'FG', shg_fund: 'MBMF' }),
-  person({ full_name: '佐藤 健二', emp_code: null, email: null, phone: null, residency: 'FOREIGNER', shg_fund: 'NONE', dob: null, work_days: [0, 1, 2, 3, 4, 5, 6], end_date: '2026-01-31', active: false }),
+  person({ full_name: '佐藤 健二', emp_code: null, email: null, phone: null, residency: 'FOREIGNER', shg_fund: 'NONE', dob: null, work_days: [0, 1, 2, 3, 4, 5, 6], end_date: '2026-01-31', active: false, probation_end: null, childcare_days: 0 }),
 ];
 const draft = ({ id: _id, user_id: _u, ...d }: Employee): EmployeeDraft => ({ ...d, color: null });
 const open = async (list: Employee[]) => (await readSheets(new File([(await employeeWorkbook(list)) as BlobPart], 'e.xlsx')))[0].rows;

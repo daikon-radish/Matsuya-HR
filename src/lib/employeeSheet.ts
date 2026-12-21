@@ -20,6 +20,7 @@ const RESIDENCY: Choice[] = [
 ];
 const PR_RATES: Choice[] = [['GG', 'Graduated (default)', /^(gg|graduated)/], ['FG', 'Full employer / graduated employee', /^(fg|full employer)/], ['FF', 'Full rates (joint application)', /^(ff|full rates)/]];
 const FUNDS: Choice[] = (Object.keys(SHG_LABELS) as ShgFund[]).map((k) => [k, SHG_LABELS[k], k === 'NONE' ? /^(none|no|nil|opted out|-)$/ : new RegExp(`^${k.toLowerCase()}`)]);
+const CHILDCARE: Choice[] = [['0', 'None', /^(none|no|nil|0|-)$/], ['6', '6 days', /^6/], ['2', '2 days', /^2/]];
 const YES_NO: Choice[] = [['yes', 'Yes', /^(y|true|1)$/], ['no', 'No', /^(n|false|0)$/]];
 
 interface Column extends Omit<FormColumn, 'choices' | 'colour'> {
@@ -51,6 +52,8 @@ const COLUMNS: Column[] = [
   { field: 'fixed_allowance', header: 'Fixed monthly allowance ($)', need: 'optional', kind: 'money', width: 15, tip: 'Paid every month on top of salary. Leave blank for none.', also: ['fixed allowance', 'allowance'] },
   { field: 'work_days', header: 'Normal working days', need: 'optional', kind: 'text', width: 18, open: true, tip: 'Pick one, or type the days, e.g. Fri Sat Sun. Blank means Mon-Fri.', also: ['working days', 'work days'] },
   { field: 'contract_hours_per_week', header: 'Contract hours per week', need: 'optional', kind: 'number', width: 16, tip: 'Part-timers only. Needed to work out their leave and leave pay.', also: ['contract hours', 'hours per week'] },
+  { field: 'probation_end', header: 'Probation ends', need: 'optional', kind: 'date', width: 13, tip: 'Annual leave can be taken from this date. Blank means 3 months after starting.', also: ['probation end', 'confirmation date', 'confirmed on', 'end of probation'] },
+  { field: 'childcare_days', header: 'Childcare leave per year', need: 'optional', kind: 'text', width: 14, options: CHILDCARE, tip: '6 days for a Singapore Citizen child under 12. 2 days for a child under 7 who is not a citizen. Blank means none.', also: ['childcare leave', 'childcare'] },
   { field: 'ot_eligible', header: 'Paid overtime', need: 'optional', kind: 'text', width: 10, options: YES_NO, tip: 'Blank means Yes.', also: ['ot eligible', 'ot', 'overtime'] },
   { field: 'end_date', header: 'Last day', need: 'optional', kind: 'date', width: 13, tip: 'Only for someone who is leaving or has left.', also: ['end date', 'last working day', 'resignation date'] },
   { field: 'active', header: 'Active', need: 'optional', kind: 'text', width: 8, options: YES_NO, tip: 'No means they have left. Blank means Yes.' },
@@ -67,7 +70,7 @@ function cellFor(c: Column, e: EmployeeDraft): FormCell {
   const v = e[c.field];
   if ((c.field === 'pr_scheme' || c.field === 'pr_start_date') && e.residency !== 'PR') return null;
   if (c.field === 'work_days') return days(e.work_days);
-  if (c.options) return c.options.find(([value]) => value === (typeof v === 'boolean' ? (v ? 'yes' : 'no') : v))?.[1] ?? null;
+  if (c.options) return c.options.find(([value]) => value === (typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v ?? '')))?.[1] ?? null;
   if (c.kind === 'date') return serial(v as string | null);
   if (c.kind === 'text') return (v as string | null) || null;
   return v == null || (c.field === 'fixed_allowance' && !Number(v)) ? null : Number(v);
@@ -242,6 +245,8 @@ export function readEmployeeRows(sheet: unknown[][], existing: Employee[]): Impo
       nric_last4: text('nric_last4')?.toUpperCase().slice(-4) ?? null,
       start_date: date('start_date') ?? '',
       end_date: end,
+      probation_end: date('probation_end'),
+      childcare_days: Number(choice<string>('childcare_days') ?? 0),
       active: active ? active === 'yes' : !end || end >= today,
     };
     if (draft.residency !== 'PR') Object.assign(draft, { pr_start_date: null, pr_scheme: 'GG' });

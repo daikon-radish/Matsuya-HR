@@ -24,7 +24,7 @@ export default function MyLeave() {
     if (!employee) return null;
     const [req, ent] = await Promise.all([
       supabase.from('leave_requests').select('*').eq('employee_id', employee.id).order('start_date', { ascending: false }),
-      supabase.from('leave_entitlements').select('*').eq('employee_id', employee.id).eq('year', year),
+      supabase.from('leave_entitlements').select('*').eq('employee_id', employee.id).gte('year', year - 2).lte('year', year),
     ]);
     return { requests: must(req) as LeaveRequest[], ent: must(ent) as LeaveEntitlement[] };
   }, [employee?.id, year]);
@@ -63,10 +63,12 @@ export default function MyLeave() {
 
       <LoadError from={[data, types, holidays]} />
       <div className="grid grid-4 mb balances">
-        {balances.map((b) => (
+        {/* Types they don't get (no childcare, say) would only be a row of zeros. */}
+        {balances.filter((b) => b.entitlement || b.used || b.pending).map((b) => (
           <div key={b.code} className="card stat">
             <div className="label">{tText(b.name)}</div>
             <div className="value">{b.remaining ?? '—'}<span className="muted small"> {b.entitlement != null && t('of {n} left', { n: b.entitlement })}</span></div>
+            {b.carried > 0 && <div className="small muted">{t('incl. {n} carried from {year}, to use this year', { n: b.carried, year: year - 1 })}</div>}
             {b.pending > 0 && <div className="small muted">{t('{n} day(s) pending', { n: b.pending })}</div>}
           </div>
         ))}
