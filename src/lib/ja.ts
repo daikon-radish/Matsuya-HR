@@ -799,4 +799,22 @@ export const ja = {
   'Deepavali': 'ディーパバリ',
   'Deepavali (in lieu)': 'ディーパバリ（振替休日）',
   'Christmas Day': 'クリスマス',
+
+  // ---- Help ----
+  'Help': 'ヘルプ',
+  'Short guides with videos for every task.': '作業ごとの短い説明と動画です。',
+  'Search help': 'ヘルプを検索',
+  'Search, e.g. MC, overtime, missing punch': '検索（例：病欠、残業、打刻漏れ）',
+  'Show guides for': '対象',
+  'Everyone': 'すべて',
+  'Restaurant managers': '店長',
+  'Help for the page you were on': '開いていたページのヘルプ',
+  '{n} result(s)': '{n}件',
+  'Nothing found for "{text}". Try one word, e.g. leave or payroll.': '「{text}」は見つかりませんでした。「休暇」「給与」など、短い言葉で探してください。',
+  'The videos have no sound. Pause them at any step.': '動画は音声なしです。必要なところで一時停止してください。',
+  'Video': '動画',
+  'All help topics': 'ヘルプの一覧',
+  'Steps': '手順',
+  'Good to know': '知っておくと便利',
+  'More in {section}': '{section}のほかの項目',
 } as const;

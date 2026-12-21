@@ -105,6 +105,7 @@ export default function Layout() {
           )}
           <div className="nav-section">{t('Account')}</div>
           <NavLink to="/account/password">{t('Change password')}</NavLink>
+          <NavLink to={location.pathname.startsWith('/help') ? '/help' : `/help?from=${encodeURIComponent(location.pathname)}`}>{t('Help')}</NavLink>
         </nav>
         <div className="sidebar-footer">
           <div className="who">{employee?.full_name ?? session?.user.email}</div>

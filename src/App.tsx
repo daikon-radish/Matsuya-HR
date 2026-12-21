@@ -6,6 +6,7 @@ import Layout from './components/Layout';
 import { AuthProvider, useAuth } from './lib/auth';
 import { isConfigured } from './lib/supabase';
 import ChangePassword from './pages/ChangePassword';
+import Help from './pages/Help';
 import Login from './pages/Login';
 import PayslipPage from './pages/PayslipPage';
 import Dashboard from './pages/hr/Dashboard';
@@ -105,6 +106,8 @@ export default function App() {
               <Route path="payslip/:id" element={<PayslipPage />} />
               <Route path="payslips/run/:runId" element={<HROnly><PayslipPage /></HROnly>} />
               <Route path="account/password" element={<ChangePassword />} />
+              <Route path="help" element={<Help />} />
+              <Route path="help/:id" element={<Help />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

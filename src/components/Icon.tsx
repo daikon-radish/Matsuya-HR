@@ -10,6 +10,7 @@ const PATHS = {
   upload: 'M12 16V4M7 9l5-5 5 5M4 16v4h16v-4',
   plus: 'M12 5v14M5 12h14',
   search: 'M11 18a7 7 0 100-14 7 7 0 000 14zM20 20l-4-4',
+  play: 'M8 5.5v13l10.5-6.5L8 5.5z',
 } as const;
 
 /** Decorative: whatever it sits in carries the words (or an aria-label). */
