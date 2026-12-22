@@ -61,6 +61,11 @@ p { margin: 0 0 8px; }
 .nav a.active { background: rgba(255, 255, 255, 0.13); color: #fff; box-shadow: inset 3px 0 0 var(--accent); }
 .nav .count { float: right; background: var(--accent); color: #fff; border-radius: 99px; font-size: var(--fs-xs); font-weight: 600; padding: 0 7px; line-height: 20px; margin-top: 1px; }
 .sidebar-footer { margin-top: auto; padding: 12px 10px 0; border-top: 1px solid rgba(255, 255, 255, 0.12); font-size: var(--fs-sm); }
+/* On a computer the links scroll when the screen is short, so the name, language and Sign out always stay in view. */
+@media (min-width: 861px) {
+  .nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 -6px 12px; padding: 0 6px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.25) transparent; }
+  .sidebar-footer { flex-shrink: 0; }
+}
 .sidebar-footer .who { color: #fff; word-break: break-all; }
 .sidebar-footer button { margin-top: 8px; }
 .lang-switch { display: inline-flex; align-self: center; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
