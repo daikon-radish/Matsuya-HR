@@ -1,6 +1,8 @@
-// The employee Excel sheet: export everyone, add new people at the bottom, import. Importing only ever adds people.
+// The employee Excel sheet: export everyone, change details or add new people at the bottom, import.
+// Importing adds new people and updates changed details of people already in the app; nobody is deleted.
+// An empty cell leaves the app's value as it is.
 // The sheet is in English; messages about it follow the app's language.
-import { parseYMD, toYMD, todayYMD, WEEKDAY_SHORT, yearsBetween } from './dates';
+import { formatDate, parseYMD, toYMD, todayYMD, WEEKDAY_SHORT, yearsBetween } from './dates';
 import { parseDateCell } from './excel';
 import { formWorkbook, type FormCell, type FormColumn } from './excelForm';
 import { t } from './i18n';
@@ -86,12 +88,13 @@ export function employeeWorkbook(employees: EmployeeDraft[]): Promise<Uint8Array
     rows: list.map((e) => COLUMNS.map((c) => cellFor(c, e))),
     guideName: 'How to fill in',
     guide: [
-      ['How to add employees'],
-      ['1', '', 'Add each new person in the next empty row of the Employees sheet. Click a cell to see a tip or a dropdown.'],
+      ['How to add or change employees'],
+      ['1', '', 'To change someone, edit their row. To add someone, use the next empty row. Click a cell to see a tip or a dropdown.'],
       ['2', '', 'Red columns must be filled in. Orange ones are needed for correct CPF. Grey ones are optional.'],
-      ['3', '', 'Save the file, then in the app go to Employees and click Import from Excel. You see who will be added before anything is saved.'],
+      ['3', '', 'Save the file, then in the app go to Employees and click Import from Excel. You see who will be added and every change before anything is saved.'],
       [''],
-      ['Good to know', '', 'Importing only adds people. Changing or deleting the row of someone already in the app does nothing: edit them in the app instead.'],
+      ['Good to know', '', 'Export a fresh sheet each time: an old one still has old details, and importing it would change them back.'],
+      ['', '', 'An empty cell leaves what is in the app as it is. To clear a detail, or to rename someone, do it in the app. Deleting a row does nothing: for someone who left, fill in Last day and set Active to No.'],
       ['', '', 'This file holds pay and personal details, so keep it somewhere private.'],
       [''],
       ['Column', 'Needed?', 'What to enter'],
@@ -101,6 +104,15 @@ export function employeeWorkbook(employees: EmployeeDraft[]): Promise<Uint8Array
 }
 
 // ---- Import ----
+
+/** A detail as people read it, for showing what changes. */
+function shown(c: Column, e: EmployeeDraft): string {
+  const v = cellFor(c, e);
+  if (v == null || v === '') return '—';
+  if (c.kind === 'date') return formatDate(e[c.field] as string);
+  if (c.kind === 'money') return `$${Number(v).toFixed(2)}`;
+  return String(v);
+}
 
 /** Details that payroll or CPF will get wrong without, for someone already saved or about to be. */
 export function missingDetails(e: EmployeeDraft): string[] {
@@ -124,12 +136,36 @@ export interface ImportRow {
   missing: string[];
 }
 
+export interface Change {
+  /** Column heading in the sheet */
+  column: string;
+  from: string;
+  to: string;
+}
+
+export interface ImportUpdate {
+  /** Row number in Excel */
+  line: number;
+  id: string;
+  name: string;
+  changes: Change[];
+  /** Only the changed details */
+  patch: Partial<EmployeeDraft>;
+  /** The whole record once changed */
+  after: Employee;
+  /** Reasons the changes can't be saved */
+  errors: string[];
+  /** Saved, but worth fixing before payroll */
+  missing: string[];
+}
+
 export interface ImportResult {
+  /** New people */
   rows: ImportRow[];
-  /** People already in the app, left as they are */
+  /** People already in the app whose row is different */
+  updates: ImportUpdate[];
+  /** People already in the app with nothing changed */
   already: string[];
-  /** Of those, whose row is different from the app */
-  changed: string[];
   /** Headings that aren't one of ours, so nothing in them is used */
   unused: string[];
 }
@@ -174,7 +210,8 @@ export function readEmployeeRows(sheet: unknown[][], existing: Employee[]): Impo
     else if (plain(h)) unused.push(plain(h));
   });
 
-  const result: ImportResult = { rows: [], already: [], changed: [], unused };
+  const result: ImportResult = { rows: [], updates: [], already: [], unused };
+  const updated = new Map<string, number>();
   const codes = new Map<string, number>();
   const names = new Map<string, { line: number; code: string | null }[]>();
   const today = todayYMD();
@@ -257,9 +294,43 @@ export function readEmployeeRows(sheet: unknown[][], existing: Employee[]): Impo
     const byName = existing.find((e) => nameKey(e.full_name) === nameKey(name) && (!e.emp_code || !code || same(e.emp_code, code)));
     const known = byCode && nameKey(byCode.full_name) !== nameKey(name) ? undefined : byCode ?? byName;
     if (known) {
-      result.already.push(known.full_name);
-      const differs = errors.length > 0 || COLUMNS.some((c) => at.has(c.field) && c.field !== 'full_name' && String(cellFor(c, known) ?? '') !== String(cellFor(c, draft) ?? ''));
-      if (differs) result.changed.push(known.full_name);
+      // What the row says, read against this person: an empty cell keeps the app's value.
+      const kind = type ?? known.employment_type;
+      const next: EmployeeDraft = {
+        ...draft,
+        employment_type: kind,
+        monthly_basic: kind === 'FT' ? pay.monthly : null,
+        hourly_rate: kind === 'PT' ? pay.hourly : null,
+        weekend_hourly_rate: kind === 'PT' ? pay.weekend : null,
+        residency: residency ?? known.residency,
+      };
+      const patch: Partial<EmployeeDraft> = {};
+      const changes: Change[] = [];
+      for (const c of COLUMNS) {
+        if (c.field === 'full_name' || !text(c.field)) continue;
+        if (next[c.field] == null && known[c.field] != null) continue; // e.g. a salary typed for a part-timer
+        if (String(cellFor(c, known) ?? '') === String(cellFor(c, next) ?? '')) continue;
+        Object.assign(patch, { [c.field]: next[c.field] });
+        changes.push({ column: label(c.field), from: shown(c, known), to: shown(c, next) });
+      }
+      // Switching between full-time and part-time changes how they are paid.
+      if (patch.employment_type) {
+        Object.assign(patch, kind === 'FT' ? { hourly_rate: null, weekend_hourly_rate: null } : { monthly_basic: null });
+        if (kind === 'FT' && !(patch.monthly_basic ?? known.monthly_basic)) errors.push(t('{column} is missing', { column: label('monthly_basic') }));
+        if (kind === 'PT' && !(patch.hourly_rate ?? known.hourly_rate)) errors.push(t('{column} is missing', { column: label('hourly_rate') }));
+      }
+      if (patch.residency && patch.residency !== 'PR') Object.assign(patch, { pr_start_date: null, pr_scheme: 'GG' });
+      const after = { ...known, ...patch };
+      if ((patch.dob || patch.start_date) && after.dob) {
+        const age = yearsBetween(after.dob, after.start_date);
+        if (age < 13 || age > 90) errors.push(t('Date of birth looks wrong'));
+      }
+      if (after.end_date && after.end_date < after.start_date) errors.push(t('Last day is before the start date'));
+      if (patch.email && !/^\S+@\S+\.\S+$/.test(patch.email)) bad('email');
+      if (updated.has(known.id)) errors.push(t('{name} is also in row {line}', { name: known.full_name, line: updated.get(known.id)! }));
+      updated.set(known.id, line);
+      if (!changes.length && !errors.length) result.already.push(known.full_name);
+      else result.updates.push({ line, id: known.id, name: known.full_name, changes, patch, after, errors, missing: missingDetails(after) });
       return;
     }
 

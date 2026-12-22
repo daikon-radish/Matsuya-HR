@@ -28,18 +28,75 @@ describe('employee sheet', () => {
     expect(back.rows.map((r) => r.draft).sort(byName)).toEqual(team.map(draft).sort(byName));
   });
 
-  it('adds nobody when an export is imported unchanged', async () => {
-    expect(readEmployeeRows(await open(team), team)).toEqual({ rows: [], already: expect.arrayContaining(team.map((e) => e.full_name)), changed: [], unused: [] });
+  it('adds and changes nothing when an export is imported unchanged', async () => {
+    expect(readEmployeeRows(await open(team), team)).toEqual({ rows: [], updates: [], already: expect.arrayContaining(team.map((e) => e.full_name)), unused: [] });
   });
 
-  it('adds only the new row, and points out edits to existing people', async () => {
+  // HR edited their own row in the exported sheet and expected the app to change.
+  it('adds the new row and updates edited details of people already in the app', async () => {
     const sheet = await open(team);
+    const col = (h: string) => sheet[0].findIndex((x) => String(x).startsWith(h));
     const row = sheet.findIndex((r) => r[0] === 'Tan Wei Ling');
-    sheet[row][4] = 99;
+    sheet[row][col('Hourly rate')] = 99;
+    sheet[row][col('Job title')] = 'Supervisor';
+    sheet[row][col('Date of birth')] = '3/4/1996';
     sheet.push(['New Person', 46330, 'Part-time', '', 14]);
     const r = readEmployeeRows(sheet, team)!;
     expect(r.rows.map((x) => [x.name, x.line, x.errors, x.draft.start_date, x.draft.hourly_rate])).toEqual([['New Person', 5, [], '2026-11-04', 14]]);
-    expect(r.changed).toEqual(['Tan Wei Ling']);
+    expect(r.updates).toHaveLength(1);
+    expect(r.updates[0]).toMatchObject({ name: 'Tan Wei Ling', id: 'x', errors: [], patch: { hourly_rate: 99, job_title: 'Supervisor', dob: '1996-04-03' } });
+    expect(Object.keys(r.updates[0].patch).sort()).toEqual(['dob', 'hourly_rate', 'job_title']);
+    expect(r.updates[0].changes).toEqual([
+      { column: 'Hourly rate ($)', from: '$14.00', to: '$99.00' },
+      { column: 'Date of birth', from: '28 Feb 1995', to: '3 Apr 1996' },
+      { column: 'Job title', from: 'Service crew', to: 'Supervisor' },
+    ]);
+    expect(r.updates[0].after).toMatchObject({ ...team[0], hourly_rate: 99, job_title: 'Supervisor', dob: '1996-04-03' });
+    expect(r.already).not.toContain('Tan Wei Ling');
+  });
+
+  it('leaves details alone where a cell is empty', async () => {
+    const sheet = await open(team);
+    const row = sheet.findIndex((r) => r[0] === 'Tan Wei Ling');
+    sheet[row] = sheet[row].map((v, i) => (i === 0 ? v : ''));
+    const r = readEmployeeRows(sheet, team)!;
+    expect(r.updates).toEqual([]);
+    expect(r.already).toContain('Tan Wei Ling');
+  });
+
+  it('switches pay when someone goes from part-time to full-time, and asks for the salary', async () => {
+    const sheet = await open(team);
+    const col = (h: string) => sheet[0].findIndex((x) => String(x).startsWith(h));
+    const row = sheet.findIndex((r) => r[0] === 'Tan Wei Ling');
+    sheet[row][col('Full-time / Part-time')] = 'Full-time';
+    expect(readEmployeeRows(sheet, team)!.updates[0].errors).toEqual(['Monthly salary ($) is missing']);
+    sheet[row][col('Monthly salary')] = 2900;
+    const u = readEmployeeRows(sheet, team)!.updates[0];
+    expect(u.errors).toEqual([]);
+    expect(u.patch).toEqual({ employment_type: 'FT', monthly_basic: 2900, hourly_rate: null, weekend_hourly_rate: null });
+  });
+
+  it('clears PR details when someone becomes a citizen, and marks leavers', async () => {
+    const sheet = await open(team);
+    const col = (h: string) => sheet[0].findIndex((x) => String(x).startsWith(h));
+    const pr = sheet.findIndex((r) => r[0] === "O'Brien & <Sons>");
+    sheet[pr][col('Citizen / PR / Foreigner')] = 'Singapore Citizen';
+    sheet[pr][col('Last day')] = '31/12/2026';
+    sheet[pr][col('Active')] = 'No';
+    const u = readEmployeeRows(sheet, team)!.updates[0];
+    expect(u.patch).toEqual({ residency: 'SC', pr_start_date: null, pr_scheme: 'GG', end_date: '2026-12-31', active: false });
+  });
+
+  it("won't save a changed row with a mistake in it, or the same person twice", async () => {
+    const sheet = await open(team);
+    const col = (h: string) => sheet[0].findIndex((x) => String(x).startsWith(h));
+    const row = sheet.findIndex((r) => r[0] === 'Tan Wei Ling');
+    sheet[row][col('Start date')] = '31/02/2026';
+    sheet.push([...sheet[row]]);
+    sheet[sheet.length - 1][col('Start date')] = '';
+    sheet[sheet.length - 1][col('Phone')] = '9999 0000';
+    const r = readEmployeeRows(sheet, team)!;
+    expect(r.updates.map((u) => u.errors)).toEqual([['Start date: "31/02/2026" not recognised'], ['Tan Wei Ling is also in row 3']]);
   });
 
   it('writes an empty sheet when there are no employees', async () => {
@@ -83,7 +140,7 @@ describe('employee sheet', () => {
     expect(read([change({ 9: 'A1' }), change({ 9: 'A2' })]).rows.map((r) => r.errors)).toEqual([[], []]);
     expect(read([change({ 9: 'A1' }), change({ 0: 'Bo', 9: 'a1' })]).rows[1].errors).toEqual(['Employee code a1 is also in row 2']);
     expect(read([change({ 9: 'm001' })], team).rows[0].errors).toEqual(['Employee code m001 already belongs to Tan Wei Ling']);
-    expect(read([change({ 0: 'tan wei  ling' })], team).already).toEqual(['Tan Wei Ling']);
+    expect(read([change({ 0: 'tan wei  ling' })], team)).toMatchObject({ rows: [], updates: [{ name: 'Tan Wei Ling' }] });
     expect(read([change({ 0: 'Tan Wei Ling', 9: 'M999' })], team).rows).toHaveLength(1);
   });
 

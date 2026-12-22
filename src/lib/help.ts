@@ -179,27 +179,35 @@ export const TOPICS: Topic[] = [
     section: 'people',
     roles: ['hr'],
     video: 'wide',
-    title: { en: 'Add many employees from Excel', ja: 'Excelでまとめて従業員を追加する' },
-    intro: { en: 'Useful when several people join at once. The import only adds new people: it never changes anyone already in the app.', ja: '何人も同時に入社するときに便利です。追加のみで、登録済みの人は変更されません。' },
+    title: { en: 'Add or update employees with Excel', ja: 'Excelで従業員を追加・更新する' },
+    intro: { en: 'Useful when several people join at once, or many details change. Nobody is ever deleted.', ja: '何人も同時に入社するときや、多くの情報を変えるときに便利です。削除されることはありません。' },
     steps: {
       en: [
         'In [[Employees]], press [[Export to Excel]].',
-        'In the sheet, add the new people in the empty rows at the bottom. Many columns have dropdowns.',
+        'To change someone, edit their row. To add someone, use an empty row at the bottom. Many columns have dropdowns.',
         'Save the file, then press [[Import from Excel]] and choose it.',
-        'Check the list of who will be added, then press the add button.',
+        'Check who will be added and every change (old → new), then press the button to save.',
       ],
       ja: [
         '[[Employees]]で[[Export to Excel]]を押します。',
-        'シート下の空いている行に新しい人を入力します。多くの列はプルダウンで選べます。',
+        '変更は本人の行を直し、追加はシート下の空いている行に入力します。多くの列はプルダウンで選べます。',
         'ファイルを保存し、[[Import from Excel]]を押して選びます。',
-        '追加される人の一覧を確認し、追加ボタンを押します。',
+        '追加される人と、すべての変更（変更前 → 変更後）を確認して、保存ボタンを押します。',
       ],
     },
     tips: {
-      en: ['To change someone already in the app, edit them in the app, not in Excel.'],
-      ja: ['登録済みの人を変更するときは、Excelではなくアプリ上で編集してください。'],
+      en: [
+        'Export a fresh sheet each time. An old sheet still has old details, and importing it would change them back.',
+        'An empty cell leaves what is in the app as it is. To clear a detail or rename someone, do it in the app.',
+        'Someone left? Fill in Last day and set Active to No. Deleting their row does nothing.',
+      ],
+      ja: [
+        '毎回新しく書き出したシートを使ってください。古いシートを取り込むと、古い内容に戻ってしまいます。',
+        '空欄の項目はアプリの内容のまま変わりません。項目を消すときや名前を変えるときは、アプリで行ってください。',
+        '退職した人は、Last day を入力して Active を No にします。行を削除しても何も変わりません。',
+      ],
     },
-    words: 'excel import export spreadsheet bulk upload list xlsx エクセル 一括 取り込み 書き出し',
+    words: 'excel import export spreadsheet bulk upload update change edit details list xlsx エクセル 一括 取り込み 書き出し 更新 変更',
   },
 
   // ---------------- Roster ----------------

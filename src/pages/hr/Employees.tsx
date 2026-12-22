@@ -58,8 +58,8 @@ export default function Employees() {
           <p>{t('Staff records, pay details and logins.')}</p>
         </div>
         <div className="row">
-          <button className="btn" onClick={exportExcel} disabled={!data} title={t('Everyone in one sheet, with dropdowns. Add new people at the bottom, then import it.')}>{t('Export to Excel')}</button>
-          <button className="btn" onClick={() => fileRef.current?.click()} disabled={!data} title={t('Adds the new people in the sheet. You see who before anything is saved.')}>{t('Import from Excel')}</button>
+          <button className="btn" onClick={exportExcel} disabled={!data} title={t('Everyone in one sheet, with dropdowns. Change details, or add new people at the bottom, then import it.')}>{t('Export to Excel')}</button>
+          <button className="btn" onClick={() => fileRef.current?.click()} disabled={!data} title={t('Adds new people and saves changed details. You see everything before it is saved.')}>{t('Import from Excel')}</button>
           <input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f); }} />
           <Link className="btn btn-primary" to="/hr/employees/new"><Icon name="plus" /> {t('Add employee')}</Link>
         </div>
@@ -121,9 +121,12 @@ export default function Employees() {
         <EmployeeImport
           {...preview}
           onClose={() => setPreview(null)}
-          onAdded={(n) => {
+          onSaved={(added, updated) => {
             setPreview(null);
-            setDone(t('{n} employee(s) added. To let them sign in, open each person and create a login.', { n }));
+            setDone([
+              updated ? t('{n} employee(s) updated.', { n: updated }) : '',
+              added ? t('{n} employee(s) added. To let them sign in, open each person and create a login.', { n: added }) : '',
+            ].filter(Boolean).join(' '));
             reload();
           }}
         />
